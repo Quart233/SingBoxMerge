@@ -1,4 +1,9 @@
-import { Endpoint, Policy, PolicyType } from "../outbounds/mod.ts";
+import {
+  Endpoint,
+  outboundTag,
+  Policy,
+  PolicyType,
+} from "../outbounds/mod.ts";
 
 export abstract class Provider {
   name: string;
@@ -11,7 +16,7 @@ export abstract class Provider {
 
   protected abstract prefix(tag: string): string;
 
-  groups() {
+  groups(): Policy[] {
     const countries = this.endpoints.reduce(
       (hashMap: { [key: string]: Endpoint[] }, endpoint) => {
         const flag = this.prefix(endpoint.config.tag);
@@ -24,15 +29,18 @@ export abstract class Provider {
       {},
     );
 
-    return Object.keys(countries).map((flag) =>
-      new Policy(
+    return Object.keys(countries).map((flag) => {
+      const members: Array<Endpoint["config"]["tag"]> = countries[flag].map(
+        (endpoint) => endpoint.config.tag,
+      );
+      return new Policy(
         {
-          tag: `${this.name} ${flag}`,
+          tag: outboundTag(`${this.name} ${flag}`),
           type: PolicyType.Selector,
         },
-        countries[flag].map((endpoint) => endpoint.config.tag),
-      )
-    );
+        members,
+      );
+    });
   }
 
   toConfig() {

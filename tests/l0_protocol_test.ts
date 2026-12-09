@@ -4,6 +4,7 @@ import { assertEquals, assertThrows } from "jsr:@std/assert";
 import {
   Endpoint,
   EndpointType,
+  outboundTag,
   Policy,
   PolicyType,
 } from "../outbounds/mod.ts";
@@ -14,19 +15,25 @@ import { Trojan } from "../parsers/trojan.ts";
 
 Deno.test("L0 Endpoint: missing type or tag throws", () => {
   assertThrows(
-    () => new Endpoint({ type: EndpointType.Vless, tag: "" }),
+    () => new Endpoint({ type: EndpointType.Vless, tag: outboundTag("") }),
     Error,
     "missing required fields",
   );
 });
 
 Deno.test("L0 Endpoint: toConfig returns the protocol config", () => {
-  const node = new Endpoint({ type: EndpointType.Vless, tag: "n1" });
+  const node = new Endpoint({
+    type: EndpointType.Vless,
+    tag: outboundTag("n1"),
+  });
   assertEquals(node.toConfig(), { type: EndpointType.Vless, tag: "n1" });
 });
 
 Deno.test("L0 Policy: selector members are tags", () => {
-  const group = new Policy({ type: PolicyType.Selector, tag: "g" }, ["n1"]);
+  const group = new Policy({
+    type: PolicyType.Selector,
+    tag: outboundTag("g"),
+  }, [outboundTag("n1")]);
   assertEquals(group.toConfig(), {
     type: PolicyType.Selector,
     tag: "g",
@@ -37,7 +44,7 @@ Deno.test("L0 Policy: selector members are tags", () => {
 Deno.test("L0 Policy: direct keeps extra fields and has no members", () => {
   const direct = new Policy({
     type: PolicyType.Direct,
-    tag: "DoH",
+    tag: outboundTag("DoH"),
     domain_resolver: "DNSPod",
   });
   assertEquals(direct.toConfig(), {

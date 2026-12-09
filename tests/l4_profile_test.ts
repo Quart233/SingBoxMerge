@@ -4,7 +4,12 @@ import {
   assertThrows,
 } from "jsr:@std/assert";
 
-import { Endpoint, EndpointType, PolicyType } from "../outbounds/mod.ts";
+import {
+  Endpoint,
+  EndpointType,
+  outboundTag,
+  PolicyType,
+} from "../outbounds/mod.ts";
 import { Profile } from "../profiles/profile.ts";
 import {
   leaf,
@@ -214,8 +219,16 @@ Deno.test("L4 validateOutboundGraph: dangling inbound detour throws", async () =
 
 Deno.test("L4 validateOutboundGraph: detour cycle throws", async () => {
   const provider = new StubProvider("src", [
-    new Endpoint({ tag: "a", type: EndpointType.Vless, detour: "b" }),
-    new Endpoint({ tag: "b", type: EndpointType.Vless, detour: "a" }),
+    new Endpoint({
+      tag: outboundTag("a"),
+      type: EndpointType.Vless,
+      detour: "b",
+    }),
+    new Endpoint({
+      tag: outboundTag("b"),
+      type: EndpointType.Vless,
+      detour: "a",
+    }),
   ]);
   const { value: profile } = await withWarnCapture(() =>
     Profile.fromResolved(sampleTemplate(), policies, [provider])

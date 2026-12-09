@@ -1,5 +1,5 @@
 import { Buffer } from "node:buffer";
-import { Endpoint, EndpointType } from "../outbounds/mod.ts";
+import { Endpoint, EndpointType, outboundTag } from "../outbounds/mod.ts";
 
 export interface VmessConfig {
   add: string;
@@ -23,7 +23,7 @@ export class Vmess {
     }
 
     return new Endpoint({
-      tag: config.ps,
+      tag: outboundTag(config.ps),
       type: EndpointType.Vmess,
       security: config.scy,
       uuid: config.id,

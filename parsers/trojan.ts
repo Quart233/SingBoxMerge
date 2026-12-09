@@ -1,4 +1,9 @@
-import { Endpoint, EndpointType, type TLSConfig } from "../outbounds/mod.ts";
+import {
+  Endpoint,
+  EndpointType,
+  outboundTag,
+  type TLSConfig,
+} from "../outbounds/mod.ts";
 
 export interface TrojanTLS {
   allowInsecure: string;
@@ -32,7 +37,7 @@ export class Trojan {
 
     return new Endpoint({
       type: EndpointType.Trojan,
-      tag: decodeURIComponent(url.hash.slice(1)),
+      tag: outboundTag(decodeURIComponent(url.hash.slice(1))),
       password: url.username,
       server: url.hostname,
       server_port: Number(url.port),

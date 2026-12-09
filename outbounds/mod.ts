@@ -1,14 +1,9 @@
-declare const outboundTagBrand: unique symbol;
-
-export type OutboundTag = string & { readonly [outboundTagBrand]: never };
-
-export function outboundTag(tag: string): OutboundTag {
-  return tag as OutboundTag;
-}
+export { outboundTag, type OutboundTag } from "./tag.ts";
 
 export {
   Endpoint,
   type EndpointConfig,
+  type EndpointJson,
   EndpointType,
 } from "./endpoint.ts";
 
@@ -16,6 +11,7 @@ export {
   isGroupPolicy,
   Policy,
   type PolicyConfig,
+  type PolicyJson,
   PolicyType,
 } from "./policy.ts";
 

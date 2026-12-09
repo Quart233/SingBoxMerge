@@ -1,16 +1,26 @@
 import { pathToFileURL } from "node:url";
 
-import { Endpoint, EndpointType, type PolicyConfig } from "../outbounds/mod.ts";
+import {
+  Endpoint,
+  EndpointType,
+  outboundTag,
+  type PolicyConfig,
+  PolicyType,
+} from "../outbounds/mod.ts";
 import { Provider } from "../providers/mod.ts";
 
 export const policies: PolicyConfig[] = [
-  { type: "direct", tag: "DoH", domain_resolver: "DNSPod" },
-  { type: "direct", tag: "direct" },
-  { type: "block", tag: "block" },
+  {
+    type: PolicyType.Direct,
+    tag: outboundTag("DoH"),
+    domain_resolver: "DNSPod",
+  },
+  { type: PolicyType.Direct, tag: outboundTag("direct") },
+  { type: PolicyType.Block, tag: outboundTag("block") },
 ];
 
 export function leaf(tag: string, type = EndpointType.Vless): Endpoint {
-  return new Endpoint({ tag, type });
+  return new Endpoint({ tag: outboundTag(tag), type });
 }
 
 export class StubProvider extends Provider {

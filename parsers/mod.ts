@@ -3,6 +3,7 @@ import { Buffer } from "node:buffer";
 import {
   Endpoint,
   EndpointType,
+  outboundTag,
 } from "../outbounds/mod.ts";
 import { Shadowsocks } from "./shadowsocks.ts";
 import { Vmess } from "./vmess.ts";
@@ -55,7 +56,7 @@ function endpointFromJson(json: {
         console.warn(`[Parser] 端点缺少 tag: ${json.type}`);
         return undefined;
       }
-      return new Endpoint({ ...json, type: json.type, tag });
+      return new Endpoint({ ...json, type: json.type, tag: outboundTag(tag) });
     }
     default:
       console.warn(`[Parser] 不支持的协议类型: ${json?.type}`);

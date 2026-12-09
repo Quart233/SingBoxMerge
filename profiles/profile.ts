@@ -93,41 +93,43 @@ export class Profile {
   private reservedTags(extra: Set<OutboundTag>): Set<OutboundTag> {
     return new Set([
       ...[...this.templateTags()].map(outboundTag),
-      ...this.policies.map((policy) => outboundTag(policy.config.tag)),
+      ...this.policies.map((policy) => policy.config.tag),
       ...extra,
     ]);
   }
 
   public generateRulePolicies(
-    members: string[],
+    members: OutboundTag[],
     reserved: Set<OutboundTag>,
   ): Policy[] {
-    const seen = new Set<string>();
+    const seen = new Set<OutboundTag>();
     return this.rules
       .filter((rule): rule is Rule & { outbound: string } =>
         Boolean(rule.outbound)
       )
       .filter((rule) => {
-        if (reserved.has(outboundTag(rule.outbound)) || seen.has(rule.outbound)) {
+        const tag = outboundTag(rule.outbound);
+        if (reserved.has(tag) || seen.has(tag)) {
           return false;
         }
-        seen.add(rule.outbound);
+        seen.add(tag);
         return true;
       })
       .map((rule) =>
         new Policy(
-          { tag: rule.outbound, type: PolicyType.Selector },
+          { tag: outboundTag(rule.outbound), type: PolicyType.Selector },
           members,
         )
       );
   }
 
   public generateProxyPolicy(
-    members: string[],
+    members: OutboundTag[],
     reserved: Set<OutboundTag>,
   ): Policy | undefined {
-    if (reserved.has(outboundTag("proxy"))) return undefined;
-    return new Policy({ tag: "proxy", type: PolicyType.Selector }, members);
+    const tag = outboundTag("proxy");
+    if (reserved.has(tag)) return undefined;
+    return new Policy({ tag, type: PolicyType.Selector }, members);
   }
 
   public generateUrlTestPolicies(reserved: Set<OutboundTag>): Policy[] {
@@ -135,7 +137,7 @@ export class Profile {
       .filter((provider) => !reserved.has(outboundTag(provider.name)))
       .map((provider) =>
         new Policy(
-          { tag: provider.name, type: PolicyType.URLTest },
+          { tag: outboundTag(provider.name), type: PolicyType.URLTest },
           provider.endpoints.map((endpoint) => endpoint.config.tag),
         )
       );
@@ -244,13 +246,13 @@ export class Profile {
       provider.groups()
     );
     const reserved = this.reservedTags(
-      new Set(countryGroups.map((group) => outboundTag(group.config.tag))),
+      new Set(countryGroups.map((group) => group.config.tag)),
     );
     const countryTags = countryGroups.map((group) => group.config.tag);
     const proxy = this.generateProxyPolicy(countryTags, reserved);
-    if (proxy) reserved.add(outboundTag(proxy.config.tag));
+    if (proxy) reserved.add(proxy.config.tag);
     const urltests = this.generateUrlTestPolicies(reserved);
-    for (const policy of urltests) reserved.add(outboundTag(policy.config.tag));
+    for (const policy of urltests) reserved.add(policy.config.tag);
 
     const generated = [
       proxy,

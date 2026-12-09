@@ -1,4 +1,4 @@
-import { Endpoint, EndpointType } from "../outbounds/mod.ts";
+import { Endpoint, EndpointType, outboundTag } from "../outbounds/mod.ts";
 
 interface VlessExtraConfig {
   type: string;
@@ -35,7 +35,7 @@ export class Vless {
 
     return new Endpoint({
       type: EndpointType.Vless,
-      tag: decodeURIComponent(url.hash.slice(1)),
+      tag: outboundTag(decodeURIComponent(url.hash.slice(1))),
       server: url.hostname,
       server_port: Number(url.port),
       uuid: url.username,

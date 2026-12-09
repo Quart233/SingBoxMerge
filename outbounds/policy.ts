@@ -1,3 +1,5 @@
+import { outboundTag, type OutboundTag } from "./tag.ts";
+
 export const PolicyType = {
   Selector: "selector",
   URLTest: "urltest",
@@ -9,10 +11,15 @@ export type PolicyType = (typeof PolicyType)[keyof typeof PolicyType];
 
 export interface PolicyConfig {
   type: PolicyType;
-  tag: string;
-  outbounds?: string[];
+  tag: OutboundTag;
+  outbounds?: OutboundTag[];
   [key: string]: unknown;
 }
+
+export type PolicyJson = Omit<PolicyConfig, "tag" | "outbounds"> & {
+  tag: string;
+  outbounds?: string[];
+};
 
 const GROUP_TYPES = new Set<string>([
   PolicyType.Selector,
@@ -26,17 +33,21 @@ export function isGroupPolicy(type: PolicyType): boolean {
 // Routing policy. Group members are tags, never endpoint objects.
 export class Policy {
   readonly config: PolicyConfig;
-  readonly members: string[];
+  readonly members: OutboundTag[];
 
-  constructor(config: PolicyConfig, members?: string[]) {
+  constructor(config: PolicyConfig, members?: OutboundTag[]) {
     if (!config?.type || !config.tag) {
       throw new Error("Invalid policy configuration: missing required fields");
     }
-    this.config = config;
-    this.members = members ?? config.outbounds ?? [];
+    this.config = {
+      ...config,
+      tag: outboundTag(config.tag),
+      outbounds: config.outbounds?.map(outboundTag),
+    };
+    this.members = (members ?? config.outbounds ?? []).map(outboundTag);
   }
 
-  toConfig(): PolicyConfig {
+  toConfig(): PolicyJson {
     if (isGroupPolicy(this.config.type)) {
       return { ...this.config, outbounds: [...this.members] };
     }

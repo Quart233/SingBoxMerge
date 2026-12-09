@@ -1,5 +1,5 @@
 import { Buffer } from "node:buffer";
-import { Endpoint, EndpointType } from "../outbounds/mod.ts";
+import { Endpoint, EndpointType, outboundTag } from "../outbounds/mod.ts";
 
 export class Shadowsocks {
   static fromURI(uri: string): Endpoint {
@@ -9,7 +9,7 @@ export class Shadowsocks {
 
     return new Endpoint({
       type: EndpointType.Shadowsocks,
-      tag: decodeURIComponent(url.hash.slice(1)),
+      tag: outboundTag(decodeURIComponent(url.hash.slice(1))),
       method: encrytption[0],
       password: encrytption[1],
       server: url.hostname,

@@ -1,3 +1,5 @@
+import { outboundTag, type OutboundTag } from "./tag.ts";
+
 export const EndpointType = {
   Vmess: "vmess",
   Vless: "vless",
@@ -9,9 +11,11 @@ export type EndpointType = (typeof EndpointType)[keyof typeof EndpointType];
 
 export interface EndpointConfig {
   type: EndpointType;
-  tag: string;
+  tag: OutboundTag;
   [key: string]: unknown;
 }
+
+export type EndpointJson = Omit<EndpointConfig, "tag"> & { tag: string };
 
 // Remote endpoint. Protocol fields stay on config; it never references other tags.
 export class Endpoint {
@@ -23,10 +27,10 @@ export class Endpoint {
         "Invalid endpoint configuration: missing required fields",
       );
     }
-    this.config = config;
+    this.config = { ...config, tag: outboundTag(config.tag) };
   }
 
-  toConfig(): EndpointConfig {
+  toConfig(): EndpointJson {
     return this.config;
   }
 }
