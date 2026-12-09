@@ -5,6 +5,8 @@ import { loadData } from "../utils/file.ts";
 
 interface Rule {
   outbound?: string;
+  // sing-box 1.11+ route action (sniff, hijack-dns, ...); no outbound
+  action?: string;
   [key: string]: any;
 }
 
@@ -68,11 +70,11 @@ export class Profile {
   }
 
   // 验证规则有效性
+  // sing-box 1.11+ 的 action 规则（sniff、hijack-dns 等）不使用 outbound，不视为缺失出站
   private validateRules(): void {
     this.rules.forEach((rule, index) => {
-      if (!rule.outbound) {
-        console.warn(`Invalid rule at index ${index}: missing outbound`);
-      }
+      if (rule.action || rule.outbound) return;
+      console.warn(`Invalid rule at index ${index}: missing outbound`);
     });
   }
 

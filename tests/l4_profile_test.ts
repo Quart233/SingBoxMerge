@@ -35,9 +35,25 @@ Deno.test("L4 fromResolved: missing route throws", () => {
   );
 });
 
-Deno.test("L4 validateRules warns for rules without outbound", async () => {
-  const { warnings } = await withWarnCapture(() => makeProfile());
-  assertEquals(warnings.some((w) => w.includes("index 2")), true);
+Deno.test("L4 validateRules warns only for rules missing outbound and action", async () => {
+  const missing = { domain_suffix: ["broken.example"] };
+  const rules = [
+    { ip_cidr: ["127.0.0.1"], outbound: "direct" },
+    { action: "sniff" },
+    missing,
+    { action: "hijack-dns" },
+  ];
+
+  const { warnings } = await withWarnCapture(() =>
+    Profile.fromResolved({ route: { rules } }, internalOutbounds, [])
+  );
+  const warned = warnings.map((warning) => {
+    const match = warning.match(/index (\d+)/);
+    if (!match) throw new Error(`unexpected warning: ${warning}`);
+    return rules[Number(match[1])];
+  });
+
+  assertEquals(warned, [missing]);
 });
 
 Deno.test("L4 generateConfig: outbound order, internal skip, template kept", async () => {
