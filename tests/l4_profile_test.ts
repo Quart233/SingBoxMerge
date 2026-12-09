@@ -4,7 +4,7 @@ import {
   assertThrows,
 } from "jsr:@std/assert";
 
-import { PolicyType } from "../outbounds/mod.ts";
+import { Endpoint, EndpointType, PolicyType } from "../outbounds/mod.ts";
 import { Profile } from "../profiles/profile.ts";
 import {
   leaf,
@@ -106,7 +106,7 @@ Deno.test("L4 generateConfig keeps template outbounds and does not duplicate tag
   const template = sampleTemplate();
   template.outbounds = [
     { type: "direct", tag: "direct", domain_resolver: "localDns" },
-    { type: "selector", tag: "proxy", outbounds: ["manual"] },
+    { type: "selector", tag: "proxy", outbounds: ["direct"] },
     {
       type: "vless",
       tag: "Japan | tokyo",
@@ -127,7 +127,11 @@ Deno.test("L4 generateConfig keeps template outbounds and does not duplicate tag
   assertEquals(config === template, false);
   assertEquals(template.outbounds.length, 3);
   assertEquals(outbounds[0], template.outbounds[0]);
-  assertEquals(outbounds[1].outbounds, ["manual"]);
+  assertEquals(outbounds[1].outbounds, ["direct"]);
+  assertEquals(
+    outbounds.filter((outbound) => outbound.tag === "proxy").length,
+    1,
+  );
   assertEquals(
     outbounds.filter((outbound) => outbound.tag === "direct").length,
     1,
@@ -145,6 +149,96 @@ Deno.test("L4 generateConfig keeps template outbounds and does not duplicate tag
   assertEquals(
     outbounds.some((outbound) => outbound.tag === "misc-node"),
     true,
+  );
+});
+
+Deno.test("L4 validateOutboundGraph: duplicate template tag throws", async () => {
+  const template = sampleTemplate();
+  template.outbounds = [
+    { type: "direct", tag: "direct" },
+    { type: "block", tag: "direct" },
+  ];
+  const { value: profile } = await withWarnCapture(() =>
+    Profile.fromResolved(template, policies, [])
+  );
+  assertThrows(
+    () => profile.generateConfig(),
+    Error,
+    "Duplicate outbound tag: direct",
+  );
+});
+
+Deno.test("L4 validateOutboundGraph: dangling group member throws", async () => {
+  const template = sampleTemplate();
+  template.outbounds = [
+    { type: "selector", tag: "manual-group", outbounds: ["no-such-tag"] },
+  ];
+  const { value: profile } = await withWarnCapture(() =>
+    Profile.fromResolved(template, policies, [])
+  );
+  assertThrows(
+    () => profile.generateConfig(),
+    Error,
+    'member missing outbound "no-such-tag"',
+  );
+});
+
+Deno.test("L4 validateOutboundGraph: dangling route final and rule outbound throw", async () => {
+  const template = sampleTemplate();
+  template.route = {
+    final: "no-such-final",
+    rules: [{ domain_suffix: ["a.com"], outbound: "direct" }],
+  };
+  const { value: profile } = await withWarnCapture(() =>
+    Profile.fromResolved(template, policies, [])
+  );
+  assertThrows(
+    () => profile.generateConfig(),
+    Error,
+    'route final missing outbound "no-such-final"',
+  );
+});
+
+Deno.test("L4 validateOutboundGraph: dangling inbound detour throws", async () => {
+  const template = sampleTemplate();
+  template.inbounds = [{ tag: "mixed-in", type: "mixed", detour: "ghost" }];
+  const { value: profile } = await withWarnCapture(() =>
+    Profile.fromResolved(template, policies, [])
+  );
+  assertThrows(
+    () => profile.generateConfig(),
+    Error,
+    'inbound "mixed-in" detour missing outbound "ghost"',
+  );
+});
+
+Deno.test("L4 validateOutboundGraph: detour cycle throws", async () => {
+  const provider = new StubProvider("src", [
+    new Endpoint({ tag: "a", type: EndpointType.Vless, detour: "b" }),
+    new Endpoint({ tag: "b", type: EndpointType.Vless, detour: "a" }),
+  ]);
+  const { value: profile } = await withWarnCapture(() =>
+    Profile.fromResolved(sampleTemplate(), policies, [provider])
+  );
+  assertThrows(
+    () => profile.generateConfig(),
+    Error,
+    "Outbound reference cycle: a -> b -> a",
+  );
+});
+
+Deno.test("L4 validateOutboundGraph: group self-reference throws", async () => {
+  const template = sampleTemplate();
+  template.outbounds = [
+    { type: "selector", tag: "self-loop", outbounds: ["self-loop"] },
+  ];
+  const { value: profile } = await withWarnCapture(() =>
+    Profile.fromResolved(template, policies, [])
+  );
+  assertThrows(
+    () => profile.generateConfig(),
+    Error,
+    "Outbound reference cycle: self-loop -> self-loop",
   );
 });
 

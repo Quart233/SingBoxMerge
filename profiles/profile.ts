@@ -136,6 +136,98 @@ export class Profile {
       );
   }
 
+  // Graph validation: fail at generation time instead of sing-box startup.
+  // Nodes are outbound tags; edges live in declarative fields (group members,
+  // detour chains, inbound detour, route/rule references).
+  private validateOutboundGraph(outbounds: OutboundConfig[]): void {
+    const tags = new Set<string>();
+    for (const outbound of outbounds) {
+      const tag = outbound?.tag as string | undefined;
+      if (!tag) continue;
+      if (tags.has(tag)) {
+        throw new Error(`Duplicate outbound tag: ${tag}`);
+      }
+      tags.add(tag);
+    }
+
+    // Edges between outbounds: group membership and detour chains.
+    const edges = new Map<string, string[]>();
+    const addEdge = (from: string, to: string, via: string): void => {
+      if (!tags.has(to)) {
+        throw new Error(
+          `Dangling outbound reference: "${from}" ${via} missing outbound "${to}"`,
+        );
+      }
+      const list = edges.get(from) ?? [];
+      list.push(to);
+      edges.set(from, list);
+    };
+
+    for (const outbound of outbounds) {
+      const from = outbound?.tag as string | undefined;
+      if (!from) continue;
+      const members = (outbound as { outbounds?: unknown }).outbounds;
+      if (Array.isArray(members)) {
+        for (const member of members) {
+          if (typeof member === "string") {
+            addEdge(from, member, "member");
+          }
+        }
+      }
+      const detour = (outbound as { detour?: unknown }).detour;
+      if (typeof detour === "string") {
+        addEdge(from, detour, "detour");
+      }
+    }
+
+    // Inbounds dial out through an outbound tag.
+    const inbounds = this.template.inbounds as
+      | Array<{ tag?: unknown; detour?: unknown }>
+      | undefined;
+    for (const inbound of inbounds ?? []) {
+      if (typeof inbound?.detour !== "string") continue;
+      if (!tags.has(inbound.detour)) {
+        throw new Error(
+          `Dangling outbound reference: inbound "${inbound.tag ?? "?"}" detour missing outbound "${inbound.detour}"`,
+        );
+      }
+    }
+
+    // Route namespace references.
+    const route = this.template.route as { final?: unknown };
+    if (typeof route.final === "string" && !tags.has(route.final)) {
+      throw new Error(
+        `Dangling outbound reference: route final missing outbound "${route.final}"`,
+      );
+    }
+    this.rules.forEach((rule, index) => {
+      if (typeof rule.outbound === "string" && !tags.has(rule.outbound)) {
+        throw new Error(
+          `Dangling outbound reference: rule #${index} missing outbound "${rule.outbound}"`,
+        );
+      }
+    });
+
+    // Cycle detection over member + detour edges (iterative DFS, three-color).
+    const GREY = 1;
+    const BLACK = 2;
+    const state = new Map<string, number>();
+    const visit = (tag: string, stack: string[]): void => {
+      const color = state.get(tag);
+      if (color === BLACK) return;
+      if (color === GREY) {
+        const cycle = [...stack.slice(stack.indexOf(tag)), tag];
+        throw new Error(`Outbound reference cycle: ${cycle.join(" -> ")}`);
+      }
+      state.set(tag, GREY);
+      stack.push(tag);
+      for (const next of edges.get(tag) ?? []) visit(next, stack);
+      stack.pop();
+      state.set(tag, BLACK);
+    };
+    for (const tag of tags) visit(tag, []);
+  }
+
   // Template outbounds stay. Missing policies and subscription endpoints are appended by tag.
   generateConfig() {
     if (this.cachedConfig) {
@@ -177,9 +269,12 @@ export class Profile {
       extras.push(endpoint.toConfig());
     }
 
+    const finalOutbounds = [...templateOutbounds, ...extras];
+    this.validateOutboundGraph(finalOutbounds);
+
     this.cachedConfig = {
       ...this.template,
-      outbounds: [...templateOutbounds, ...extras],
+      outbounds: finalOutbounds,
     };
     return this.cachedConfig;
   }

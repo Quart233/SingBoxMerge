@@ -51,7 +51,9 @@ export function sampleTemplate() {
   return {
     log: { level: "info" },
     dns: { servers: [{ tag: "localDns" }] },
-    inbounds: [{ tag: "mixed-in", type: "mixed" }],
+    inbounds: [{ tag: "mixed-in", type: "mixed" }] as Array<
+      Record<string, unknown>
+    >,
     outbounds: [] as Array<Record<string, unknown>>,
     route: {
       final: "proxy",
