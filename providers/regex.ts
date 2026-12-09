@@ -1,7 +1,7 @@
 import { Provider } from "./base.ts";
 import { Fields } from "./mod.ts";
 
-import { parseJson, parseBase64 } from "../parsers/mod.ts";
+import { parseBase64, parseJson } from "../parsers/mod.ts";
 import { loadData } from "../utils/file.ts";
 
 export class RegExp extends Provider {
@@ -10,17 +10,17 @@ export class RegExp extends Provider {
     return match ? match.toString() : "misc";
   }
 
-  static async fromBase64 (f: Fields) {
+  static async fromBase64(f: Fields) {
     const instance = new RegExp(f.name);
     const base64 = await loadData(f.url);
-    instance.outbounds = parseBase64(base64)
+    instance.endpoints = parseBase64(base64);
     return instance;
   }
 
   static async json(f: Fields) {
     const instance = new RegExp(f.name);
     const json = await loadData(f.url);
-    instance.outbounds = parseJson(json);
+    instance.endpoints = parseJson(json);
     return instance;
   }
 }

@@ -1,4 +1,4 @@
-import { Base, BaseConfig, Protocol, TLSConfig } from "../outbounds/mod.ts";
+import { Endpoint, EndpointType, type TLSConfig } from "../outbounds/mod.ts";
 
 export interface TrojanTLS {
   allowInsecure: string;
@@ -7,24 +7,8 @@ export interface TrojanTLS {
   sni: string;
 }
 
-export interface Config extends BaseConfig {
-  server: string;
-  server_port: number;
-  password: string;
-  network: string;
-  tls: Partial<TLSConfig>;
-}
-
-export class Trojan extends Base {
-  constructor(config: Config) {
-    super(config);
-  }
-
-  static fromJSON(json: Config): Trojan {
-    return new Trojan(json);
-  }
-
-  static fromURI(uri: string): Trojan {
+export class Trojan {
+  static fromURI(uri: string): Endpoint {
     const url = new URL(uri);
 
     const params: Partial<TrojanTLS> = url.search.slice(1).split("&").reduce(
@@ -40,19 +24,20 @@ export class Trojan extends Base {
       {},
     );
 
-    const instance = new Trojan({
-      type: Protocol.Trojan,
+    const tls: Partial<TLSConfig> = {
+      enabled: true,
+      insecure: params.allowInsecure === "1",
+      server_name: params.sni,
+    };
+
+    return new Endpoint({
+      type: EndpointType.Trojan,
       tag: decodeURIComponent(url.hash.slice(1)),
       password: url.username,
       server: url.hostname,
       server_port: Number(url.port),
       network: "tcp",
-      tls: {
-        enabled: true,
-        insecure: params.allowInsecure === "1",
-        server_name: params.sni,
-      },
+      tls,
     });
-    return instance;
   }
 }

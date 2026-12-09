@@ -1,10 +1,10 @@
 import { assertEquals, assertRejects } from "jsr:@std/assert";
 
-import { Protocol } from "../outbounds/mod.ts";
+import { PolicyType } from "../outbounds/mod.ts";
 import { Profile } from "../profiles/profile.ts";
 import { Region } from "../providers/region.ts";
 import {
-  internalOutbounds,
+  policies,
   sampleNodes,
   sampleTemplate,
   withWarnCapture,
@@ -18,7 +18,7 @@ Deno.test("compose: Region.json reads file:// subscription", async () => {
 
   assertEquals(provider.name, "src");
   assertEquals(
-    provider.outbounds.map((o) => o.config.tag),
+    provider.endpoints.map((o) => o.config.tag),
     ["Japan | tokyo", "misc-node"],
   );
   assertEquals(
@@ -35,7 +35,7 @@ Deno.test("compose: Profile.create merges template file and provider", async () 
   const { value: profile } = await withWarnCapture(() =>
     Profile.create({
       template,
-      internalOutbounds,
+      policies,
       providers: [Region.json({ name: "src", url: nodes })],
     })
   );
@@ -51,7 +51,7 @@ Deno.test("compose: Profile.create merges template file and provider", async () 
   assertEquals(config.route.final, "proxy");
   assertEquals(
     outbounds.find((o) => o.tag === "src")?.type,
-    Protocol.URLTest,
+    PolicyType.URLTest,
   );
 });
 
@@ -62,7 +62,7 @@ Deno.test("compose: Profile.create rejects template without route", async () => 
     () =>
       Profile.create({
         template,
-        internalOutbounds,
+        policies,
         providers: [],
       }),
     Error,

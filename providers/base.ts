@@ -1,40 +1,41 @@
-import { IOutbound, Base, Protocol } from "../outbounds/mod.ts";
+import { Endpoint, Policy, PolicyType } from "../outbounds/mod.ts";
 
 export abstract class Provider {
   name: string;
-  outbounds: IOutbound[];
+  endpoints: Endpoint[];
 
   constructor(name: string) {
     this.name = name;
-    this.outbounds = [];
+    this.endpoints = [];
   }
 
   protected abstract prefix(tag: string): string;
 
   groups() {
-    const countries = this.outbounds.reduce(
-      (hashMap: { [key: string]: IOutbound[] }, outbound) => {
-        const flag = this.prefix(outbound.config.tag); // Match prefix.
+    const countries = this.endpoints.reduce(
+      (hashMap: { [key: string]: Endpoint[] }, endpoint) => {
+        const flag = this.prefix(endpoint.config.tag);
 
-        hashMap[flag] = hashMap[flag] || []; // Reference or initialize.
-        hashMap[flag].push(outbound);
+        hashMap[flag] = hashMap[flag] || [];
+        hashMap[flag].push(endpoint);
 
         return hashMap;
       },
       {},
     );
 
-    return Object.keys(countries).map((flag) => {
-      const o = new Base({
-        tag: `${this.name} ${flag}`,
-        type: Protocol.Selector,
-      });
-      o.outbounds = countries[flag];
-      return o;
-    });
+    return Object.keys(countries).map((flag) =>
+      new Policy(
+        {
+          tag: `${this.name} ${flag}`,
+          type: PolicyType.Selector,
+        },
+        countries[flag].map((endpoint) => endpoint.config.tag),
+      )
+    );
   }
 
   toConfig() {
-    return this.outbounds.map((o) => o.toConfig());
+    return this.endpoints.map((endpoint) => endpoint.toConfig());
   }
 }

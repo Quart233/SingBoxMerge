@@ -1,79 +1,77 @@
 import { Buffer } from "node:buffer";
 import { assertEquals, assertThrows } from "jsr:@std/assert";
 
-import { Base, Protocol } from "../outbounds/mod.ts";
+import {
+  Endpoint,
+  EndpointType,
+  Policy,
+  PolicyType,
+} from "../outbounds/mod.ts";
 import { Shadowsocks } from "../parsers/shadowsocks.ts";
 import { Vmess } from "../parsers/vmess.ts";
 import { Vless } from "../parsers/vless.ts";
 import { Trojan } from "../parsers/trojan.ts";
 
-Deno.test("L0 Base: missing type or tag throws", () => {
+Deno.test("L0 Endpoint: missing type or tag throws", () => {
   assertThrows(
-    () => new Base({ type: Protocol.Vless, tag: "" }),
+    () => new Endpoint({ type: EndpointType.Vless, tag: "" }),
     Error,
     "missing required fields",
   );
 });
 
-Deno.test("L0 Base: group toConfig uses child tags", () => {
-  const a = new Base({ type: Protocol.Vless, tag: "n1" });
-  const group = new Base({ type: Protocol.Selector, tag: "g" }, [a]);
+Deno.test("L0 Endpoint: toConfig returns the protocol config", () => {
+  const node = new Endpoint({ type: EndpointType.Vless, tag: "n1" });
+  assertEquals(node.toConfig(), { type: EndpointType.Vless, tag: "n1" });
+});
+
+Deno.test("L0 Policy: selector members are tags", () => {
+  const group = new Policy({ type: PolicyType.Selector, tag: "g" }, ["n1"]);
   assertEquals(group.toConfig(), {
-    type: Protocol.Selector,
+    type: PolicyType.Selector,
     tag: "g",
     outbounds: ["n1"],
   });
 });
 
-Deno.test("L0 Base: leaf toConfig returns config", () => {
-  const node = new Base({ type: Protocol.Vless, tag: "n1" });
-  assertEquals(node.toConfig(), { type: Protocol.Vless, tag: "n1" });
+Deno.test("L0 Policy: direct keeps extra fields and has no members", () => {
+  const direct = new Policy({
+    type: PolicyType.Direct,
+    tag: "DoH",
+    domain_resolver: "DNSPod",
+  });
+  assertEquals(direct.toConfig(), {
+    type: PolicyType.Direct,
+    tag: "DoH",
+    domain_resolver: "DNSPod",
+  });
 });
 
-Deno.test("L0 Shadowsocks: fromURI and fromJSON", () => {
-  const user = Buffer.from("aes-256-gcm:secret").toString("base64");
-  const uri = `ss://${user}@example.com:8388#${encodeURIComponent("Japan | ss")}`;
-  const fromUri = Shadowsocks.fromURI(uri).toConfig() as unknown;
+Deno.test("L0 Policy: endpoint type is rejected", () => {
+  assertThrows(
+    () => new Policy({ type: EndpointType.Vless, tag: "n1" }),
+    Error,
+    "endpoint type",
+  );
+});
 
-  assertEquals(fromUri, {
-    type: Protocol.Shadowsocks,
+Deno.test("L0 Shadowsocks: fromURI", () => {
+  const user = Buffer.from("aes-256-gcm:secret").toString("base64");
+  const uri = `ss://${user}@example.com:8388#${
+    encodeURIComponent("Japan | ss")
+  }`;
+
+  assertEquals(Shadowsocks.fromURI(uri).toConfig(), {
+    type: EndpointType.Shadowsocks,
     tag: "Japan | ss",
     method: "aes-256-gcm",
     password: "secret",
     server: "example.com",
     server_port: 8388,
   });
-
-  const fromJson = Shadowsocks.fromJSON({
-    type: Protocol.Shadowsocks,
-    tag: "ss-json",
-    method: "aes-256-gcm",
-    password: "secret",
-    server: "example.com",
-    server_port: 8388,
-  }).toConfig();
-
-  assertEquals(fromJson.tag, "ss-json");
-  assertEquals(fromJson.type, Protocol.Shadowsocks);
 });
 
-Deno.test("L0 Shadowsocks: fromJSON missing tag throws", () => {
-  assertThrows(
-    () =>
-      Shadowsocks.fromJSON({
-        type: Protocol.Shadowsocks,
-        tag: "",
-        method: "aes-256-gcm",
-        password: "secret",
-        server: "example.com",
-        server_port: 8388,
-      }),
-    Error,
-    "missing required fields",
-  );
-});
-
-Deno.test("L0 Vmess: fromURI and fromJSON", () => {
+Deno.test("L0 Vmess: fromURI", () => {
   const payload = {
     add: "1.2.3.4",
     ps: "vmess-1",
@@ -82,63 +80,48 @@ Deno.test("L0 Vmess: fromURI and fromJSON", () => {
     aid: 0,
     port: 443,
   };
-  const uri = `vmess://${Buffer.from(JSON.stringify(payload)).toString("base64")}`;
-  const fromUri = Vmess.fromURI(uri).toConfig() as unknown as Record<
-    string,
-    unknown
-  >;
+  const uri = `vmess://${
+    Buffer.from(JSON.stringify(payload)).toString("base64")
+  }`;
+  const fromUri = Vmess.fromURI(uri).toConfig();
 
   assertEquals(fromUri.tag, "vmess-1");
-  assertEquals(fromUri.type, Protocol.Vmess);
+  assertEquals(fromUri.type, EndpointType.Vmess);
   assertEquals(fromUri.server, "1.2.3.4");
   assertEquals(fromUri.server_port, 443);
   assertEquals(fromUri.uuid, payload.id);
   assertEquals(fromUri.security, "auto");
   assertEquals(fromUri.alter_id, 0);
   assertEquals(fromUri.transport, {});
-
-  const fromJson = Vmess.fromJSON({
-    type: Protocol.Vmess,
-    tag: "vmess-json",
-    uuid: payload.id,
-    server: "1.2.3.4",
-    server_port: 443,
-    security: "auto",
-    alter_id: 0,
-  }).toConfig() as unknown as Record<string, unknown>;
-
-  assertEquals(fromJson.tag, "vmess-json");
-  assertEquals(fromJson.transport, {});
 });
 
 Deno.test("L0 Vmess: missing server throws", () => {
+  const payload = {
+    add: "",
+    ps: "bad",
+    id: "id",
+    scy: "auto",
+    aid: 0,
+    port: 443,
+  };
+  const uri = `vmess://${
+    Buffer.from(JSON.stringify(payload)).toString("base64")
+  }`;
   assertThrows(
-    () =>
-      Vmess.fromJSON({
-        type: Protocol.Vmess,
-        tag: "bad",
-        uuid: "id",
-        server: "",
-        server_port: 443,
-        security: "auto",
-        alter_id: 0,
-      }),
+    () => Vmess.fromURI(uri),
     Error,
     "missing required fields",
   );
 });
 
-Deno.test("L0 Vless: fromURI and fromJSON", () => {
+Deno.test("L0 Vless: fromURI", () => {
   const uri =
     "vless://u-1@vless.example:443?flow=xtls-rprx-vision&sni=sni.example&fp=firefox&pbk=PUB&sid=abcd#node";
-  const fromUri = Vless.fromURI(uri).toConfig() as unknown as Record<
-    string,
-    unknown
-  >;
+  const fromUri = Vless.fromURI(uri).toConfig();
   const tls = fromUri.tls as Record<string, unknown>;
 
   assertEquals(fromUri.tag, "node");
-  assertEquals(fromUri.type, Protocol.Vless);
+  assertEquals(fromUri.type, EndpointType.Vless);
   assertEquals(fromUri.server, "vless.example");
   assertEquals(fromUri.server_port, 443);
   assertEquals(fromUri.uuid, "u-1");
@@ -147,28 +130,16 @@ Deno.test("L0 Vless: fromURI and fromJSON", () => {
   assertEquals(tls.server_name, "sni.example");
   assertEquals((tls.utls as Record<string, unknown>).fingerprint, "firefox");
   assertEquals((tls.reality as Record<string, unknown>).public_key, "PUB");
-
-  const fromJson = Vless.fromJSON({
-    type: Protocol.Vless,
-    tag: "vless-json",
-    server: "vless.example",
-    server_port: 443,
-    uuid: "u-1",
-  }).toConfig();
-
-  assertEquals(fromJson.tag, "vless-json");
 });
 
-Deno.test("L0 Trojan: fromURI and fromJSON", () => {
-  const uri = "trojan://secret@trojan.example:443?sni=sni.example&allowInsecure=1#tj";
-  const fromUri = Trojan.fromURI(uri).toConfig() as unknown as Record<
-    string,
-    unknown
-  >;
+Deno.test("L0 Trojan: fromURI", () => {
+  const uri =
+    "trojan://secret@trojan.example:443?sni=sni.example&allowInsecure=1#tj";
+  const fromUri = Trojan.fromURI(uri).toConfig();
   const tls = fromUri.tls as Record<string, unknown>;
 
   assertEquals(fromUri, {
-    type: Protocol.Trojan,
+    type: EndpointType.Trojan,
     tag: "tj",
     password: "secret",
     server: "trojan.example",
@@ -181,16 +152,4 @@ Deno.test("L0 Trojan: fromURI and fromJSON", () => {
     },
   });
   assertEquals(tls.insecure, true);
-
-  const fromJson = Trojan.fromJSON({
-    type: Protocol.Trojan,
-    tag: "tj-json",
-    server: "trojan.example",
-    server_port: 443,
-    password: "secret",
-    network: "tcp",
-    tls: { enabled: true },
-  }).toConfig();
-
-  assertEquals(fromJson.tag, "tj-json");
 });

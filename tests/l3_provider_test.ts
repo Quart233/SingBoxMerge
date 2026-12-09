@@ -1,6 +1,6 @@
 import { assertEquals } from "jsr:@std/assert";
 
-import { Protocol } from "../outbounds/mod.ts";
+import { EndpointType, PolicyType } from "../outbounds/mod.ts";
 import { Region } from "../providers/region.ts";
 import { RegExp } from "../providers/regex.ts";
 import { leaf } from "./helpers.ts";
@@ -11,7 +11,7 @@ function groupTags(provider: Region | RegExp) {
 
 Deno.test("L3 Region.prefix: country name vs misc", () => {
   const provider = new Region("auska");
-  provider.outbounds = [
+  provider.endpoints = [
     leaf("Japan | tokyo"),
     leaf("🇺🇸 BWH"),
     leaf("not-a-country"),
@@ -24,13 +24,13 @@ Deno.test("L3 Region.prefix: country name vs misc", () => {
 
 Deno.test("L3 RegExp.prefix: flag emoji vs misc", () => {
   const provider = new RegExp("auska");
-  provider.outbounds = [leaf("🇺🇸 BWH"), leaf("Japan | tokyo")];
+  provider.endpoints = [leaf("🇺🇸 BWH"), leaf("Japan | tokyo")];
   assertEquals(groupTags(provider), ["auska 🇺🇸", "auska misc"]);
 });
 
 Deno.test("L3 groups: same prefix share a selector tag", () => {
   const provider = new Region("auska");
-  provider.outbounds = [
+  provider.endpoints = [
     leaf("Japan | a"),
     leaf("Japan | b"),
     leaf("misc-node"),
@@ -45,12 +45,12 @@ Deno.test("L3 groups: same prefix share a selector tag", () => {
     groups.map((g) => g.toConfig()),
     [
       {
-        type: Protocol.Selector,
+        type: PolicyType.Selector,
         tag: "auska Japan",
         outbounds: ["Japan | a", "Japan | b"],
       },
       {
-        type: Protocol.Selector,
+        type: PolicyType.Selector,
         tag: "auska misc",
         outbounds: ["misc-node"],
       },
@@ -60,9 +60,9 @@ Deno.test("L3 groups: same prefix share a selector tag", () => {
 
 Deno.test("L3 toConfig: leaf endpoints only", () => {
   const provider = new Region("auska");
-  provider.outbounds = [leaf("Japan | a"), leaf("misc-node")];
+  provider.endpoints = [leaf("Japan | a"), leaf("misc-node")];
   assertEquals(provider.toConfig(), [
-    { type: Protocol.Vless, tag: "Japan | a" },
-    { type: Protocol.Vless, tag: "misc-node" },
+    { type: EndpointType.Vless, tag: "Japan | a" },
+    { type: EndpointType.Vless, tag: "misc-node" },
   ]);
 });

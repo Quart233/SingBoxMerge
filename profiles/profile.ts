@@ -1,5 +1,9 @@
-import { Base, IOutbound } from "../outbounds/base.ts";
-import { Protocol } from "../outbounds/mod.ts";
+import {
+  type EndpointConfig,
+  Policy,
+  type PolicyConfig,
+  PolicyType,
+} from "../outbounds/mod.ts";
 import { Provider } from "../providers/mod.ts";
 import { loadData } from "../utils/file.ts";
 
@@ -7,40 +11,40 @@ interface Rule {
   outbound?: string;
   // sing-box 1.11+ route action (sniff, hijack-dns, ...); no outbound
   action?: string;
-  [key: string]: any;
+  [key: string]: unknown;
 }
 
 interface ProfileConfig {
   template: string;
-  internalOutbounds: { type: string; tag: string }[];
+  policies: PolicyConfig[];
   providers: Promise<Provider>[];
 }
 
-interface OutboundConfig {
-  type: string;
-  tag: string;
-  outbounds?: string[];
-}
+type OutboundConfig = EndpointConfig | PolicyConfig | {
+  tag?: string;
+  [key: string]: unknown;
+};
 
 interface Template {
-  route: { rules: Rule[]; [key: string]: any };
-  [key: string]: any;
+  route: { rules: Rule[]; [key: string]: unknown };
+  outbounds?: OutboundConfig[];
+  [key: string]: unknown;
 }
 
 export class Profile {
   private template: Template;
   private rules: Rule[];
-  private internalOutbounds: ProfileConfig["internalOutbounds"];
+  private policies: Policy[];
   private providers: Provider[];
-  private cachedOutbounds: OutboundConfig[] | null = null;
+  private cachedConfig: Template | null = null;
 
   private constructor(
     template: Template,
-    internalOutbounds: ProfileConfig["internalOutbounds"],
+    policies: PolicyConfig[],
     providers: Provider[],
   ) {
     this.template = template;
-    this.internalOutbounds = internalOutbounds;
+    this.policies = policies.map((config) => new Policy(config));
     this.providers = providers;
     this.rules = template.route.rules ?? [];
     this.validateRules();
@@ -48,29 +52,24 @@ export class Profile {
 
   static fromResolved(
     template: Template,
-    internalOutbounds: ProfileConfig["internalOutbounds"],
+    policies: PolicyConfig[],
     providers: Provider[],
   ) {
     if (!template?.route) {
       throw new Error("Invalid template: missing route");
     }
 
-    return new Profile(template, internalOutbounds, providers);
+    return new Profile(template, policies, providers);
   }
 
   static async create(config: ProfileConfig) {
     const fileContent = await loadData(config.template);
     const template = JSON.parse(fileContent) as Template;
     const providers = await Promise.all(config.providers);
-    return Profile.fromResolved(
-      template,
-      config.internalOutbounds,
-      providers,
-    );
+    return Profile.fromResolved(template, config.policies, providers);
   }
 
-  // 验证规则有效性
-  // sing-box 1.11+ 的 action 规则（sniff、hijack-dns 等）不使用 outbound，不视为缺失出站
+  // sing-box 1.11+ action rules do not use outbound.
   private validateRules(): void {
     this.rules.forEach((rule, index) => {
       if (rule.action || rule.outbound) return;
@@ -78,72 +77,114 @@ export class Profile {
     });
   }
 
-  // 生成规则对应的 Outbound 对象
-  public generateRuleOutbounds(countries: IOutbound[]): Base[] {
-    return this.rules
-      .filter((r): r is Rule & { outbound: string } => Boolean(r.outbound))
-      .filter(
-        (r) => !this.internalOutbounds.map((o) => o.tag).includes(r.outbound),
-      )
-      .map(
-        (rule) =>
-          new Base({ tag: rule.outbound, type: Protocol.Selector }, countries),
-      );
-  }
-
-  // 生成代理选择器 Outbound 对象
-  public generateProxyOutbound(countries: IOutbound[]): Base {
-    return new Base({ tag: "proxy", type: Protocol.Selector }, countries);
-  }
-
-  // 生成延迟测试 Outbound 对象
-  public generateUrlTestOutbounds(): Base[] {
-    return this.providers.map(
-      (profile) =>
-        new Base(
-          { tag: profile.name, type: Protocol.URLTest },
-          profile.outbounds,
-        ),
+  private templateTags(): Set<string> {
+    return new Set(
+      (this.template.outbounds ?? []).flatMap((outbound) =>
+        outbound?.tag ? [outbound.tag] : []
+      ),
     );
   }
 
-  // 生成节点端点配置
-  public generateEndpoints(): OutboundConfig[] {
-    return this.providers.map((p) => p.toConfig()).flat();
+  private reservedTags(extra: string[] = []): Set<string> {
+    return new Set([
+      ...this.templateTags(),
+      ...this.policies.map((policy) => policy.config.tag),
+      ...extra,
+    ]);
   }
 
-  // 生成所有出站配置
-  public generateOutbounds(countries: IOutbound[]): OutboundConfig[] {
-    if (this.cachedOutbounds) {
-      return this.cachedOutbounds;
+  public generateRulePolicies(
+    members: string[],
+    reserved: Set<string>,
+  ): Policy[] {
+    const seen = new Set<string>();
+    return this.rules
+      .filter((rule): rule is Rule & { outbound: string } =>
+        Boolean(rule.outbound)
+      )
+      .filter((rule) => {
+        if (reserved.has(rule.outbound) || seen.has(rule.outbound)) {
+          return false;
+        }
+        seen.add(rule.outbound);
+        return true;
+      })
+      .map((rule) =>
+        new Policy(
+          { tag: rule.outbound, type: PolicyType.Selector },
+          members,
+        )
+      );
+  }
+
+  public generateProxyPolicy(
+    members: string[],
+    reserved: Set<string>,
+  ): Policy | undefined {
+    if (reserved.has("proxy")) return undefined;
+    return new Policy({ tag: "proxy", type: PolicyType.Selector }, members);
+  }
+
+  public generateUrlTestPolicies(reserved: Set<string>): Policy[] {
+    return this.providers
+      .filter((provider) => !reserved.has(provider.name))
+      .map((provider) =>
+        new Policy(
+          { tag: provider.name, type: PolicyType.URLTest },
+          provider.endpoints.map((endpoint) => endpoint.config.tag),
+        )
+      );
+  }
+
+  // Template outbounds stay. Missing policies and subscription endpoints are appended by tag.
+  generateConfig() {
+    if (this.cachedConfig) {
+      return this.cachedConfig;
     }
 
-    const rules = this.generateRuleOutbounds(countries);
-    const proxy = this.generateProxyOutbound(countries);
-    const urltest = this.generateUrlTestOutbounds();
-    const endpoints = this.generateEndpoints();
+    const templateOutbounds = this.template.outbounds ?? [];
+    const countryGroups = this.providers.flatMap((provider) =>
+      provider.groups()
+    );
+    const reserved = this.reservedTags(
+      countryGroups.map((group) => group.config.tag),
+    );
+    const countryTags = countryGroups.map((group) => group.config.tag);
+    const proxy = this.generateProxyPolicy(countryTags, reserved);
+    if (proxy) reserved.add(proxy.config.tag);
+    const urltests = this.generateUrlTestPolicies(reserved);
+    for (const policy of urltests) reserved.add(policy.config.tag);
 
-    this.cachedOutbounds = [
-      ...this.internalOutbounds,
-      proxy.toConfig(),
-      ...rules.map((o) => o.toConfig()),
-      ...countries.map((p) => p.toConfig()).flat(),
-      ...urltest.map((p) => p.toConfig()).flat(),
-      ...endpoints,
-    ];
+    const generated = [
+      proxy,
+      ...this.generateRulePolicies(countryTags, reserved),
+      ...countryGroups,
+      ...urltests,
+    ].filter((policy): policy is Policy => policy !== undefined);
 
-    return this.cachedOutbounds;
+    const taken = this.templateTags();
+    const extras: OutboundConfig[] = [];
+    for (const policy of [...this.policies, ...generated]) {
+      if (taken.has(policy.config.tag)) continue;
+      taken.add(policy.config.tag);
+      extras.push(policy.toConfig());
+    }
+    for (
+      const endpoint of this.providers.flatMap((provider) => provider.endpoints)
+    ) {
+      if (taken.has(endpoint.config.tag)) continue;
+      taken.add(endpoint.config.tag);
+      extras.push(endpoint.toConfig());
+    }
+
+    this.cachedConfig = {
+      ...this.template,
+      outbounds: [...templateOutbounds, ...extras],
+    };
+    return this.cachedConfig;
   }
 
-  // 生成配置文件
-  generateConfig() {
-    const countries = this.providers.map((p) => p.groups()).flat();
-    const outbounds = this.generateOutbounds(countries);
-    return Object.assign(this.template, { outbounds });
-  }
-
-  // 重置缓存
   public resetCache(): void {
-    this.cachedOutbounds = null;
+    this.cachedConfig = null;
   }
 }

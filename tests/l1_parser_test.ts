@@ -1,7 +1,7 @@
 import { Buffer } from "node:buffer";
 import { assertEquals, assertThrows } from "jsr:@std/assert";
 
-import { Protocol } from "../outbounds/mod.ts";
+import { EndpointType } from "../outbounds/mod.ts";
 import { parseBase64, parseJson } from "../parsers/mod.ts";
 import { withWarnCapture } from "./helpers.ts";
 
@@ -35,17 +35,33 @@ Deno.test("L1 parseJson: routes known types and drops unknown", async () => {
 
   assertEquals(value.map((o) => o.config.tag), ["a", "b"]);
   assertEquals(value.map((o) => o.config.type), [
-    Protocol.Vless,
-    Protocol.Shadowsocks,
+    EndpointType.Vless,
+    EndpointType.Shadowsocks,
   ]);
   assertEquals(warnings.length, 1);
   assertEquals(warnings[0].includes("wireguard"), true);
 });
 
+Deno.test("L1 parseJson: keeps endpoint fields without rewriting them", () => {
+  const transport = { type: "ws", path: "/ws" };
+  const [endpoint] = parseJson({
+    outbounds: [{
+      type: "vmess",
+      tag: "vm",
+      server: "1.1.1.1",
+      server_port: 443,
+      uuid: "u",
+      transport,
+    }],
+  });
+
+  assertEquals(endpoint.toConfig().transport, transport);
+});
+
 Deno.test("L1 parseJson: empty or missing outbounds returns []", () => {
   assertEquals(parseJson({}), []);
   assertEquals(parseJson({ outbounds: [] }), []);
-  assertEquals(parseJson("{\"foo\":1}"), []);
+  assertEquals(parseJson('{"foo":1}'), []);
 });
 
 Deno.test("L1 parseJson: invalid JSON throws", () => {
@@ -62,8 +78,8 @@ Deno.test("L1 parseBase64: mixed lines, blanks, unknown scheme", async () => {
 
   assertEquals(value.map((o) => o.config.tag), ["ss-1", "vl-1"]);
   assertEquals(value.map((o) => o.config.type), [
-    Protocol.Shadowsocks,
-    Protocol.Vless,
+    EndpointType.Shadowsocks,
+    EndpointType.Vless,
   ]);
   assertEquals(warnings.length, 1);
   assertEquals(warnings[0].includes("xxx"), true);

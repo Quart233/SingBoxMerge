@@ -1,9 +1,16 @@
 export {
-  Base,
-  Protocol,
-  type BaseConfig,
-  type IOutbound,
-} from "./base.ts";
+  Endpoint,
+  type EndpointConfig,
+  EndpointType,
+  isEndpointType,
+} from "./endpoint.ts";
+
+export {
+  isGroupPolicy,
+  Policy,
+  type PolicyConfig,
+  PolicyType,
+} from "./policy.ts";
 
 export interface TLSConfig {
   enabled: boolean;

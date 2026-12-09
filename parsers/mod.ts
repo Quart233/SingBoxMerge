@@ -1,10 +1,14 @@
 import { Buffer } from "node:buffer";
 
-import { IOutbound, Protocol } from "../outbounds/mod.ts";
-import { Shadowsocks, type Config as ShadowsocksConfig } from "./shadowsocks.ts";
-import { Vmess, type Config as VmessConfig } from "./vmess.ts";
-import { Vless, type Config as VlessConfig } from "./vless.ts";
-import { Trojan, type Config as TrojanConfig } from "./trojan.ts";
+import {
+  Endpoint,
+  type EndpointConfig,
+  isEndpointType,
+} from "../outbounds/mod.ts";
+import { Shadowsocks } from "./shadowsocks.ts";
+import { Vmess } from "./vmess.ts";
+import { Vless } from "./vless.ts";
+import { Trojan } from "./trojan.ts";
 
 export { Shadowsocks } from "./shadowsocks.ts";
 export { Vmess } from "./vmess.ts";
@@ -18,26 +22,6 @@ export enum URI {
   Shadowsocks = "ss",
 }
 
-export interface ProviderRes {
-  outbounds: Array<
-    ShadowsocksConfig | VmessConfig | VlessConfig | TrojanConfig
-  >;
-}
-
-type Config = ShadowsocksConfig | VmessConfig | VlessConfig | TrojanConfig;
-type Proto =
-  | Protocol.Shadowsocks
-  | Protocol.Vmess
-  | Protocol.Vless
-  | Protocol.Trojan;
-
-const ProtocolFactory = {
-  [Protocol.Shadowsocks]: Shadowsocks,
-  [Protocol.Vmess]: Vmess,
-  [Protocol.Vless]: Vless,
-  [Protocol.Trojan]: Trojan,
-} as const;
-
 const URISchemaFactory = {
   [URI.Shadowsocks]: Shadowsocks,
   [URI.Vmess]: Vmess,
@@ -45,7 +29,7 @@ const URISchemaFactory = {
   [URI.Trojan]: Trojan,
 } as const;
 
-function fromUri(uri: string): IOutbound | undefined {
+function fromUri(uri: string): Endpoint | undefined {
   const schema = uri.split("://")[0] as URI;
   const Ctor = URISchemaFactory[schema];
 
@@ -57,15 +41,21 @@ function fromUri(uri: string): IOutbound | undefined {
   return Ctor.fromURI(uri);
 }
 
-function fromJSON(json: Config): IOutbound | undefined {
-  const Ctor = ProtocolFactory[json.type as Proto];
-
-  if (!Ctor) {
-    console.warn(`[Parser] 不支持的协议类型: ${json.type}`);
+function endpointFromJson(json: {
+  type?: string;
+  tag?: string;
+  [key: string]: unknown;
+}): Endpoint | undefined {
+  if (!json?.type || !isEndpointType(json.type)) {
+    console.warn(`[Parser] 不支持的协议类型: ${json?.type}`);
+    return undefined;
+  }
+  if (!json.tag) {
+    console.warn(`[Parser] 端点缺少 tag: ${json.type}`);
     return undefined;
   }
 
-  return Ctor.fromJSON(json as never);
+  return new Endpoint(json as EndpointConfig);
 }
 
 export function parseBase64(text: string) {
@@ -75,18 +65,24 @@ export function parseBase64(text: string) {
     .map((uri: string) => uri.trim())
     .filter((uri: string) => uri != null && uri.includes("://"));
 
-  return decoded
-    .map(fromUri)
-    .filter((o): o is IOutbound => o !== undefined);
+  const endpoints: Endpoint[] = [];
+  for (const uri of decoded) {
+    const endpoint = fromUri(uri);
+    if (endpoint) endpoints.push(endpoint);
+  }
+  return endpoints;
 }
 
-export function parseJson(raw: string | object) {
+export function parseJson(raw: string | object): Endpoint[] {
   const json = typeof raw === "string" ? JSON.parse(raw) : raw;
   if (!json?.outbounds || !Array.isArray(json.outbounds)) {
     return [];
   }
 
-  return (json.outbounds as Config[])
-    .map(fromJSON)
-    .filter((o): o is IOutbound => o !== undefined);
+  const endpoints: Endpoint[] = [];
+  for (const item of json.outbounds) {
+    const endpoint = endpointFromJson(item);
+    if (endpoint) endpoints.push(endpoint);
+  }
+  return endpoints;
 }

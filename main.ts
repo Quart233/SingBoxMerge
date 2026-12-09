@@ -2,12 +2,13 @@ import * as Provider from "./providers/mod.ts";
 import { Profile } from "./profiles/profile.ts";
 import { parseArgs } from "jsr:@std/cli/parse-args";
 
-const defaultTemplate = new URL("./templates/tproxy.json", import.meta.url).href;
-const defaultSubscription = "file:///home/lin/subscriptions/auska.json";
+const defaultTemplate =
+  new URL("./templates/tproxy.json", import.meta.url).href;
+const defaultSubscription = "file:///home/lin/subscriptions/facmeta.txt";
 const defaultPort = 3000;
 const defaultHost = "0.0.0.0";
 
-const internal = [
+const policies = [
   { type: "direct", tag: "direct" },
   { type: "block", tag: "block" },
 ];
@@ -15,7 +16,7 @@ const internal = [
 function createProviders(url: string) {
   return [
     Provider.Region.json({
-      name: "auska",
+      name: "facmeta",
       url,
     }),
   ];
@@ -24,7 +25,7 @@ function createProviders(url: string) {
 async function createProfile(template: string, subscription: string) {
   return await Profile.create({
     template,
-    internalOutbounds: internal,
+    policies,
     providers: createProviders(subscription),
   });
 }

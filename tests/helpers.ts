@@ -1,22 +1,22 @@
 import { pathToFileURL } from "node:url";
 
-import { Base, Protocol, type IOutbound } from "../outbounds/mod.ts";
+import { Endpoint, EndpointType, type PolicyConfig } from "../outbounds/mod.ts";
 import { Provider } from "../providers/mod.ts";
 
-export const internalOutbounds = [
+export const policies: PolicyConfig[] = [
   { type: "direct", tag: "DoH", domain_resolver: "DNSPod" },
   { type: "direct", tag: "direct" },
   { type: "block", tag: "block" },
 ];
 
-export function leaf(tag: string, type = Protocol.Vless): IOutbound {
-  return new Base({ tag, type });
+export function leaf(tag: string, type = EndpointType.Vless): Endpoint {
+  return new Endpoint({ tag, type });
 }
 
 export class StubProvider extends Provider {
-  constructor(name: string, outbounds: IOutbound[]) {
+  constructor(name: string, endpoints: Endpoint[]) {
     super(name);
-    this.outbounds = outbounds;
+    this.endpoints = endpoints;
   }
 
   prefix(tag: string) {
@@ -52,7 +52,7 @@ export function sampleTemplate() {
     log: { level: "info" },
     dns: { servers: [{ tag: "localDns" }] },
     inbounds: [{ tag: "mixed-in", type: "mixed" }],
-    outbounds: [],
+    outbounds: [] as Array<Record<string, unknown>>,
     route: {
       final: "proxy",
       rules: [
@@ -64,7 +64,11 @@ export function sampleTemplate() {
   };
 }
 
-export async function writeJsonFixture(dir: string, name: string, data: unknown) {
+export async function writeJsonFixture(
+  dir: string,
+  name: string,
+  data: unknown,
+) {
   const path = `${dir}/${name}`;
   await Deno.writeTextFile(path, JSON.stringify(data));
   return pathToFileURL(path).href;

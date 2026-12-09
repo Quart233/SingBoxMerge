@@ -15,14 +15,14 @@ export class Region extends Provider {
   static async base64(f: Fields) {
     const instance = new Region(f.name);
     const base64 = await loadData(f.url);
-    instance.outbounds = parseBase64(base64);
+    instance.endpoints = parseBase64(base64);
     return instance;
   }
 
   static async json(f: Fields) {
     const instance = new Region(f.name);
     const json = await loadData(f.url);
-    instance.outbounds = parseJson(json);
+    instance.endpoints = parseJson(json);
     return instance;
   }
 }

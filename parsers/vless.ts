@@ -1,4 +1,4 @@
-import { Base, BaseConfig, Protocol } from "../outbounds/mod.ts";
+import { Endpoint, EndpointType } from "../outbounds/mod.ts";
 
 interface VlessExtraConfig {
   type: string;
@@ -16,42 +16,8 @@ interface VlessExtraConfig {
   sid: string;
 }
 
-interface Reality {
-  enabled: boolean;
-  short_id: string;
-  public_key: string;
-}
-
-interface SingBoxUTLS {
-  enabled: boolean;
-  fingerprint: string;
-}
-
-interface SingBoxTLS {
-  enabled: boolean;
-  reality: Reality;
-  server_name: string;
-  utls: SingBoxUTLS;
-}
-
-export interface Config extends BaseConfig {
-  server: string;
-  server_port: number;
-  uuid: string;
-  flow?: string;
-  tls?: SingBoxTLS;
-}
-
-export class Vless extends Base {
-  constructor(config: Config) {
-    super(config);
-  }
-
-  static fromJSON(json: Config) {
-    return new Vless(json);
-  }
-
-  static fromURI(uri: string) {
+export class Vless {
+  static fromURI(uri: string): Endpoint {
     const url = new URL(uri);
 
     const params: Partial<VlessExtraConfig> = url.search
@@ -67,8 +33,8 @@ export class Vless extends Base {
         return hashMap;
       }, {});
 
-    const instance = new Vless({
-      type: Protocol.Vless,
+    return new Endpoint({
+      type: EndpointType.Vless,
       tag: decodeURIComponent(url.hash.slice(1)),
       server: url.hostname,
       server_port: Number(url.port),
@@ -88,7 +54,5 @@ export class Vless extends Base {
         },
       },
     });
-
-    return instance;
   }
 }
