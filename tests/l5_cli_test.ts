@@ -25,6 +25,12 @@ async function withFixtures() {
   return { subscription, template };
 }
 
+function assertFixtureOutbounds(tags: string[]) {
+  assertEquals(tags.includes("proxy"), true);
+  assertEquals(tags.includes("Youtube"), true);
+  assertEquals(tags.includes("Japan | tokyo"), true);
+}
+
 Deno.test("L5 --help exits 0 without I/O", async () => {
   const result = await runMain(["--help"]);
   assertEquals(result.code, 0);
@@ -51,9 +57,7 @@ Deno.test("L5 generate prints JSON with outbounds", async () => {
   assertEquals(result.code, 0);
   const config = JSON.parse(result.stdout);
   const tags = config.outbounds.map((o: { tag: string }) => o.tag);
-  assertEquals(tags.includes("proxy"), true);
-  assertEquals(tags.includes("Youtube"), true);
-  assertEquals(tags.includes("Japan | tokyo"), true);
+  assertFixtureOutbounds(tags);
 });
 
 Deno.test("L5 server returns the generated JSON", async () => {
@@ -101,8 +105,7 @@ Deno.test("L5 server returns the generated JSON", async () => {
     );
     const config = await res.json();
     const tags = config.outbounds.map((o: { tag: string }) => o.tag);
-    assertEquals(tags.includes("proxy"), true);
-    assertEquals(tags.includes("src") || tags.includes("auska"), true);
+    assertFixtureOutbounds(tags);
   } finally {
     child.kill("SIGTERM");
     await child.status;
