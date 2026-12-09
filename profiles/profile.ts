@@ -1,5 +1,7 @@
 import {
   type EndpointConfig,
+  outboundTag,
+  type OutboundTag,
   Policy,
   type PolicyConfig,
   PolicyType,
@@ -85,17 +87,20 @@ export class Profile {
     );
   }
 
-  private reservedTags(extra: string[] = []): Set<string> {
+  // 这些名字已经有对应的出站，后面不再生成同名策略。
+  // 来源是模板里已有的出站、种子策略，以及调用方传入的地区组。
+  // 写入时要不要丢掉同名项，另外看 `taken`。
+  private reservedTags(extra: Set<OutboundTag>): Set<OutboundTag> {
     return new Set([
-      ...this.templateTags(),
-      ...this.policies.map((policy) => policy.config.tag),
+      ...[...this.templateTags()].map(outboundTag),
+      ...this.policies.map((policy) => outboundTag(policy.config.tag)),
       ...extra,
     ]);
   }
 
   public generateRulePolicies(
     members: string[],
-    reserved: Set<string>,
+    reserved: Set<OutboundTag>,
   ): Policy[] {
     const seen = new Set<string>();
     return this.rules
@@ -103,7 +108,7 @@ export class Profile {
         Boolean(rule.outbound)
       )
       .filter((rule) => {
-        if (reserved.has(rule.outbound) || seen.has(rule.outbound)) {
+        if (reserved.has(outboundTag(rule.outbound)) || seen.has(rule.outbound)) {
           return false;
         }
         seen.add(rule.outbound);
@@ -119,15 +124,15 @@ export class Profile {
 
   public generateProxyPolicy(
     members: string[],
-    reserved: Set<string>,
+    reserved: Set<OutboundTag>,
   ): Policy | undefined {
-    if (reserved.has("proxy")) return undefined;
+    if (reserved.has(outboundTag("proxy"))) return undefined;
     return new Policy({ tag: "proxy", type: PolicyType.Selector }, members);
   }
 
-  public generateUrlTestPolicies(reserved: Set<string>): Policy[] {
+  public generateUrlTestPolicies(reserved: Set<OutboundTag>): Policy[] {
     return this.providers
-      .filter((provider) => !reserved.has(provider.name))
+      .filter((provider) => !reserved.has(outboundTag(provider.name)))
       .map((provider) =>
         new Policy(
           { tag: provider.name, type: PolicyType.URLTest },
@@ -239,13 +244,13 @@ export class Profile {
       provider.groups()
     );
     const reserved = this.reservedTags(
-      countryGroups.map((group) => group.config.tag),
+      new Set(countryGroups.map((group) => outboundTag(group.config.tag))),
     );
     const countryTags = countryGroups.map((group) => group.config.tag);
     const proxy = this.generateProxyPolicy(countryTags, reserved);
-    if (proxy) reserved.add(proxy.config.tag);
+    if (proxy) reserved.add(outboundTag(proxy.config.tag));
     const urltests = this.generateUrlTestPolicies(reserved);
-    for (const policy of urltests) reserved.add(policy.config.tag);
+    for (const policy of urltests) reserved.add(outboundTag(policy.config.tag));
 
     const generated = [
       proxy,
