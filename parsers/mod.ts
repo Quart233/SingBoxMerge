@@ -65,18 +65,13 @@ function endpointFromJson(json: {
 }
 
 export function parseBase64(text: string) {
-  const decoded = Buffer.from(text, "base64")
+  return Buffer.from(text, "base64")
     .toString("utf8")
     .split("\n")
     .map((uri: string) => uri.trim())
-    .filter((uri: string) => uri != null && uri.includes("://"));
-
-  const endpoints: Endpoint[] = [];
-  for (const uri of decoded) {
-    const endpoint = fromUri(uri);
-    if (endpoint) endpoints.push(endpoint);
-  }
-  return endpoints;
+    .filter((uri: string) => uri != null && uri.includes("://"))
+    .map(fromUri)
+    .filter((endpoint): endpoint is Endpoint => endpoint !== undefined);
 }
 
 export function parseJson(raw: string | object): Endpoint[] {
@@ -85,10 +80,12 @@ export function parseJson(raw: string | object): Endpoint[] {
     return [];
   }
 
-  const endpoints: Endpoint[] = [];
-  for (const item of json.outbounds) {
-    const endpoint = endpointFromJson(item);
-    if (endpoint) endpoints.push(endpoint);
-  }
-  return endpoints;
+  const outbounds = json.outbounds as Array<{
+    type?: string;
+    tag?: string;
+    [key: string]: unknown;
+  }>;
+  return outbounds
+    .map(endpointFromJson)
+    .filter((endpoint): endpoint is Endpoint => endpoint !== undefined);
 }
