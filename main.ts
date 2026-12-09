@@ -2,13 +2,12 @@ import * as Provider from "./providers/mod.ts";
 import { Profile } from "./profiles/profile.ts";
 import { parseArgs } from "jsr:@std/cli/parse-args";
 
-const defaultTemplate = new URL("./templates/socks5.json", import.meta.url).href;
+const defaultTemplate = new URL("./templates/tproxy.json", import.meta.url).href;
 const defaultSubscription = "file:///home/lin/subscriptions/auska.json";
 const defaultPort = 3000;
 const defaultHost = "0.0.0.0";
 
 const internal = [
-  { type: "direct", tag: "DoH", domain_resolver: "DNSPod" },
   { type: "direct", tag: "direct" },
   { type: "block", tag: "block" },
 ];
