@@ -1,10 +1,6 @@
 import { Buffer } from "node:buffer";
 
-import {
-  Endpoint,
-  EndpointType,
-  outboundTag,
-} from "../outbounds/mod.ts";
+import { Endpoint, EndpointType, outboundTag } from "../outbounds/mod.ts";
 import { shadowsocks } from "./shadowsocks.ts";
 import { vmess } from "./vmess.ts";
 import { vless } from "./vless.ts";
@@ -22,7 +18,7 @@ export enum URI {
   Shadowsocks = "ss",
 }
 
-type FromURI = (uri: string) => Endpoint;
+type FromURI = (uri: string) => Endpoint | undefined;
 
 const fromURI: Record<URI, FromURI> = {
   [URI.Shadowsocks]: shadowsocks,

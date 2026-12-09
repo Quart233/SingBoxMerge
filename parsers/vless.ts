@@ -1,56 +1,127 @@
 import { Endpoint, EndpointType, outboundTag } from "../outbounds/mod.ts";
 
-interface VlessExtraConfig {
-  type: string;
-  encryption: string;
-  host: string;
-  path: string;
-  headerType: string;
-  quicSecurity: string;
-  serviceName: string;
-  security: string;
-  flow: string;
-  fp: string;
-  sni: string;
-  pbk: string;
-  sid: string;
+const VlessSecurity = {
+  Reality: "reality",
+  Tls: "tls",
+  None: "none",
+} as const;
+
+type VlessSecurity =
+  | {
+    security: typeof VlessSecurity.Reality;
+    serverName: string;
+    fingerprint: string;
+    publicKey: string;
+    shortId: string;
+  }
+  | {
+    security: typeof VlessSecurity.Tls;
+    serverName?: string;
+  }
+  | { security: typeof VlessSecurity.None };
+
+function present(value: string | null): string | undefined {
+  if (value == null || value === "") return undefined;
+  return value;
 }
 
-export function vless(uri: string): Endpoint {
+function inferred(
+  params: URLSearchParams,
+): typeof VlessSecurity[keyof typeof VlessSecurity] {
+  if (present(params.get("pbk")) && present(params.get("sid"))) {
+    return VlessSecurity.Reality;
+  }
+  if (present(params.get("sni"))) return VlessSecurity.Tls;
+  return VlessSecurity.None;
+}
+
+function securityFrom(params: URLSearchParams): VlessSecurity | undefined {
+  switch (present(params.get("security")) ?? inferred(params)) {
+    case VlessSecurity.Reality: {
+      const serverName = present(params.get("sni"));
+      const fingerprint = present(params.get("fp"));
+      const publicKey = present(params.get("pbk"));
+      const shortId = present(params.get("sid"));
+      if (!serverName || !fingerprint || !publicKey || !shortId) {
+        return undefined;
+      }
+      return {
+        security: VlessSecurity.Reality,
+        serverName,
+        fingerprint,
+        publicKey,
+        shortId,
+      };
+    }
+    case VlessSecurity.Tls:
+      return {
+        security: VlessSecurity.Tls,
+        serverName: present(params.get("sni")),
+      };
+    case VlessSecurity.None:
+      return { security: VlessSecurity.None };
+    default:
+      return undefined;
+  }
+}
+
+function tlsFrom(security: VlessSecurity) {
+  switch (security.security) {
+    case VlessSecurity.None:
+      return undefined;
+    case VlessSecurity.Tls:
+      return {
+        enabled: true,
+        ...(security.serverName ? { server_name: security.serverName } : {}),
+      };
+    case VlessSecurity.Reality:
+      return {
+        enabled: true,
+        server_name: security.serverName,
+        utls: {
+          enabled: true,
+          fingerprint: security.fingerprint,
+        },
+        reality: {
+          enabled: true,
+          short_id: security.shortId,
+          public_key: security.publicKey,
+        },
+      };
+  }
+}
+
+function tagFrom(hash: string): string | undefined {
+  if (!hash) return undefined;
+  try {
+    return present(decodeURIComponent(hash.slice(1)));
+  } catch {
+    return undefined;
+  }
+}
+
+export function vless(uri: string): Endpoint | undefined {
   const url = new URL(uri);
+  const tag = tagFrom(url.hash);
+  const serverPort = Number(url.port);
+  if (
+    !tag || !url.hostname || !Number.isInteger(serverPort) || serverPort <= 0
+  ) {
+    return undefined;
+  }
 
-  const params: Partial<VlessExtraConfig> = url.search
-    .slice(1)
-    .split("&")
-    .reduce((hashMap: { [key: string]: string }, str) => {
-      const kv = str.split("=");
-      const k = kv[0];
-      const v = kv[1];
+  const security = securityFrom(url.searchParams);
+  if (!security) return undefined;
 
-      hashMap[k] = v;
-
-      return hashMap;
-    }, {});
-
+  const flow = present(url.searchParams.get("flow"));
+  const tls = tlsFrom(security);
   return new Endpoint({
     type: EndpointType.Vless,
-    tag: outboundTag(decodeURIComponent(url.hash.slice(1))),
+    tag: outboundTag(tag),
     server: url.hostname,
-    server_port: Number(url.port),
+    server_port: serverPort,
     uuid: url.username,
-    flow: params.flow,
-    tls: {
-      enabled: true,
-      server_name: params.sni as string,
-      utls: {
-        enabled: true,
-        fingerprint: params.fp as string,
-      },
-      reality: {
-        enabled: true,
-        short_id: params.sid as string,
-        public_key: params.pbk as string,
-      },
-    },
+    ...(flow ? { flow } : {}),
+    ...(tls ? { tls } : {}),
   });
 }

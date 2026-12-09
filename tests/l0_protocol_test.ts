@@ -1,5 +1,5 @@
 import { Buffer } from "node:buffer";
-import { assertEquals, assertThrows } from "jsr:@std/assert";
+import { assertEquals, assertExists, assertThrows } from "jsr:@std/assert";
 
 import {
   Endpoint,
@@ -116,7 +116,9 @@ Deno.test("L0 Vmess: missing server throws", () => {
 Deno.test("L0 Vless: fromURI", () => {
   const uri =
     "vless://u-1@vless.example:443?flow=xtls-rprx-vision&sni=sni.example&fp=firefox&pbk=PUB&sid=abcd#node";
-  const fromUri = vless(uri).toConfig();
+  const endpoint = vless(uri);
+  assertExists(endpoint);
+  const fromUri = endpoint.toConfig();
   const tls = fromUri.tls as Record<string, unknown>;
 
   assertEquals(fromUri.tag, "node");
@@ -129,6 +131,33 @@ Deno.test("L0 Vless: fromURI", () => {
   assertEquals(tls.server_name, "sni.example");
   assertEquals((tls.utls as Record<string, unknown>).fingerprint, "firefox");
   assertEquals((tls.reality as Record<string, unknown>).public_key, "PUB");
+});
+
+Deno.test("L0 Vless: security=tls omits reality", () => {
+  const uri = "vless://u-1@vless.example:443?security=tls&sni=sni.example#node";
+  const endpoint = vless(uri);
+  assertExists(endpoint);
+  assertEquals(endpoint.toConfig().tls, {
+    enabled: true,
+    server_name: "sni.example",
+  });
+});
+
+Deno.test("L0 Vless: omitted security and fields write no tls", () => {
+  const endpoint = vless("vless://u-1@vless.example:443#node");
+  assertExists(endpoint);
+  assertEquals(endpoint.toConfig().tls, undefined);
+});
+
+Deno.test("L0 Vless: incomplete reality is dropped", () => {
+  const uri =
+    "vless://u-1@vless.example:443?security=reality&sni=sni.example&fp=firefox#node";
+  assertEquals(vless(uri), undefined);
+});
+
+Deno.test("L0 Vless: missing tag or port is dropped", () => {
+  assertEquals(vless("vless://u-1@vless.example:443"), undefined);
+  assertEquals(vless("vless://u-1@vless.example#node"), undefined);
 });
 
 Deno.test("L0 Trojan: fromURI", () => {
