@@ -8,10 +8,10 @@ import {
   Policy,
   PolicyType,
 } from "../outbounds/mod.ts";
-import { Shadowsocks } from "../parsers/shadowsocks.ts";
-import { Vmess } from "../parsers/vmess.ts";
-import { Vless } from "../parsers/vless.ts";
-import { Trojan } from "../parsers/trojan.ts";
+import { shadowsocks } from "../parsers/shadowsocks.ts";
+import { vmess } from "../parsers/vmess.ts";
+import { vless } from "../parsers/vless.ts";
+import { trojan } from "../parsers/trojan.ts";
 
 Deno.test("L0 Endpoint: missing type or tag throws", () => {
   assertThrows(
@@ -60,7 +60,7 @@ Deno.test("L0 Shadowsocks: fromURI", () => {
     encodeURIComponent("Japan | ss")
   }`;
 
-  assertEquals(Shadowsocks.fromURI(uri).toConfig(), {
+  assertEquals(shadowsocks(uri).toConfig(), {
     type: EndpointType.Shadowsocks,
     tag: "Japan | ss",
     method: "aes-256-gcm",
@@ -82,7 +82,7 @@ Deno.test("L0 Vmess: fromURI", () => {
   const uri = `vmess://${
     Buffer.from(JSON.stringify(payload)).toString("base64")
   }`;
-  const fromUri = Vmess.fromURI(uri).toConfig();
+  const fromUri = vmess(uri).toConfig();
 
   assertEquals(fromUri.tag, "vmess-1");
   assertEquals(fromUri.type, EndpointType.Vmess);
@@ -107,7 +107,7 @@ Deno.test("L0 Vmess: missing server throws", () => {
     Buffer.from(JSON.stringify(payload)).toString("base64")
   }`;
   assertThrows(
-    () => Vmess.fromURI(uri),
+    () => vmess(uri),
     Error,
     "missing required fields",
   );
@@ -116,7 +116,7 @@ Deno.test("L0 Vmess: missing server throws", () => {
 Deno.test("L0 Vless: fromURI", () => {
   const uri =
     "vless://u-1@vless.example:443?flow=xtls-rprx-vision&sni=sni.example&fp=firefox&pbk=PUB&sid=abcd#node";
-  const fromUri = Vless.fromURI(uri).toConfig();
+  const fromUri = vless(uri).toConfig();
   const tls = fromUri.tls as Record<string, unknown>;
 
   assertEquals(fromUri.tag, "node");
@@ -134,7 +134,7 @@ Deno.test("L0 Vless: fromURI", () => {
 Deno.test("L0 Trojan: fromURI", () => {
   const uri =
     "trojan://secret@trojan.example:443?sni=sni.example&allowInsecure=1#tj";
-  const fromUri = Trojan.fromURI(uri).toConfig();
+  const fromUri = trojan(uri).toConfig();
   const tls = fromUri.tls as Record<string, unknown>;
 
   assertEquals(fromUri, {

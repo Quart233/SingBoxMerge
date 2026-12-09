@@ -9,7 +9,7 @@ sing-box 的 `outbounds` 里有两类值，程序里分开建模，写出配置�
 - **端点**（`Endpoint`）：远程节点。`vmess`、`vless`、`trojan`、`shadowsocks`。只带协议字段，不引用别的 tag。
 - **策略**（`Policy`）：路由决策。`direct`、`block` 没有成员；`selector`、`urltest` 的成员只是 tag。
 
-JSON 订阅里的节点已经是端点，原样保留，不再按协议重写。URI 订阅才走各协议的 `fromURI`。
+JSON 订阅里的节点已经是端点，原样保留，不再按协议重写。URI 订阅按 scheme 分派到 `vmess`、`vless`、`trojan`、`shadowsocks`。
 
 ## 语义边界
 

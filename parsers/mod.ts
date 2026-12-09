@@ -5,15 +5,15 @@ import {
   EndpointType,
   outboundTag,
 } from "../outbounds/mod.ts";
-import { Shadowsocks } from "./shadowsocks.ts";
-import { Vmess } from "./vmess.ts";
-import { Vless } from "./vless.ts";
-import { Trojan } from "./trojan.ts";
+import { shadowsocks } from "./shadowsocks.ts";
+import { vmess } from "./vmess.ts";
+import { vless } from "./vless.ts";
+import { trojan } from "./trojan.ts";
 
-export { Shadowsocks } from "./shadowsocks.ts";
-export { Vmess } from "./vmess.ts";
-export { Vless } from "./vless.ts";
-export { Trojan } from "./trojan.ts";
+export { shadowsocks } from "./shadowsocks.ts";
+export { vmess } from "./vmess.ts";
+export { vless } from "./vless.ts";
+export { trojan } from "./trojan.ts";
 
 export enum URI {
   Vmess = "vmess",
@@ -22,23 +22,27 @@ export enum URI {
   Shadowsocks = "ss",
 }
 
-const URISchemaFactory = {
-  [URI.Shadowsocks]: Shadowsocks,
-  [URI.Vmess]: Vmess,
-  [URI.Vless]: Vless,
-  [URI.Trojan]: Trojan,
-} as const;
+type FromURI = (uri: string) => Endpoint;
+
+const fromURI: Record<URI, FromURI> = {
+  [URI.Shadowsocks]: shadowsocks,
+  [URI.Vmess]: vmess,
+  [URI.Vless]: vless,
+  [URI.Trojan]: trojan,
+};
 
 function fromUri(uri: string): Endpoint | undefined {
-  const schema = uri.split("://")[0] as URI;
-  const Ctor = URISchemaFactory[schema];
-
-  if (!Ctor) {
-    console.warn(`[Parser] 不支持的协议类型: ${schema}`);
-    return undefined;
+  const schema = uri.split("://")[0];
+  switch (schema) {
+    case URI.Shadowsocks:
+    case URI.Vmess:
+    case URI.Vless:
+    case URI.Trojan:
+      return fromURI[schema](uri);
+    default:
+      console.warn(`[Parser] 不支持的协议类型: ${schema}`);
+      return undefined;
   }
-
-  return Ctor.fromURI(uri);
 }
 
 function endpointFromJson(json: {
