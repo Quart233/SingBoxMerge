@@ -13,12 +13,6 @@ export interface EndpointConfig {
   [key: string]: unknown;
 }
 
-const ENDPOINT_TYPES = new Set<string>(Object.values(EndpointType));
-
-export function isEndpointType(type: string): type is EndpointType {
-  return ENDPOINT_TYPES.has(type);
-}
-
 // Remote endpoint. Protocol fields stay on config; it never references other tags.
 export class Endpoint {
   readonly config: EndpointConfig;
@@ -27,11 +21,6 @@ export class Endpoint {
     if (!config?.type || !config.tag) {
       throw new Error(
         "Invalid endpoint configuration: missing required fields",
-      );
-    }
-    if (!isEndpointType(config.type)) {
-      throw new Error(
-        `Invalid endpoint configuration: unsupported type ${config.type}`,
       );
     }
     this.config = config;

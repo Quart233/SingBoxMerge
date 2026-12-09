@@ -2,8 +2,7 @@ import { Buffer } from "node:buffer";
 
 import {
   Endpoint,
-  type EndpointConfig,
-  isEndpointType,
+  EndpointType,
 } from "../outbounds/mod.ts";
 import { Shadowsocks } from "./shadowsocks.ts";
 import { Vmess } from "./vmess.ts";
@@ -46,16 +45,22 @@ function endpointFromJson(json: {
   tag?: string;
   [key: string]: unknown;
 }): Endpoint | undefined {
-  if (!json?.type || !isEndpointType(json.type)) {
-    console.warn(`[Parser] 不支持的协议类型: ${json?.type}`);
-    return undefined;
+  switch (json?.type) {
+    case EndpointType.Vmess:
+    case EndpointType.Vless:
+    case EndpointType.Trojan:
+    case EndpointType.Shadowsocks: {
+      const tag = json.tag;
+      if (!tag) {
+        console.warn(`[Parser] 端点缺少 tag: ${json.type}`);
+        return undefined;
+      }
+      return new Endpoint({ ...json, type: json.type, tag });
+    }
+    default:
+      console.warn(`[Parser] 不支持的协议类型: ${json?.type}`);
+      return undefined;
   }
-  if (!json.tag) {
-    console.warn(`[Parser] 端点缺少 tag: ${json.type}`);
-    return undefined;
-  }
-
-  return new Endpoint(json as EndpointConfig);
 }
 
 export function parseBase64(text: string) {

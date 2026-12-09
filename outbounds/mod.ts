@@ -10,7 +10,6 @@ export {
   Endpoint,
   type EndpointConfig,
   EndpointType,
-  isEndpointType,
 } from "./endpoint.ts";
 
 export {

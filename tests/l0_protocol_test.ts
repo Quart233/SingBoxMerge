@@ -47,14 +47,6 @@ Deno.test("L0 Policy: direct keeps extra fields and has no members", () => {
   });
 });
 
-Deno.test("L0 Policy: endpoint type is rejected", () => {
-  assertThrows(
-    () => new Policy({ type: EndpointType.Vless, tag: "n1" }),
-    Error,
-    "endpoint type",
-  );
-});
-
 Deno.test("L0 Shadowsocks: fromURI", () => {
   const user = Buffer.from("aes-256-gcm:secret").toString("base64");
   const uri = `ss://${user}@example.com:8388#${

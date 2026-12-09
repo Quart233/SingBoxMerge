@@ -1,5 +1,6 @@
 import * as Provider from "./providers/mod.ts";
 import { Profile } from "./profiles/profile.ts";
+import { PolicyType, type PolicyConfig } from "./outbounds/mod.ts";
 import { parseArgs } from "jsr:@std/cli/parse-args";
 
 const defaultTemplate =
@@ -8,9 +9,9 @@ const defaultSubscription = "file:///home/lin/subscriptions/facmeta.txt";
 const defaultPort = 3000;
 const defaultHost = "0.0.0.0";
 
-const policies = [
-  { type: "direct", tag: "direct" },
-  { type: "block", tag: "block" },
+const policies: PolicyConfig[] = [
+  { type: PolicyType.Direct, tag: "direct" },
+  { type: PolicyType.Block, tag: "block" },
 ];
 
 function createProviders(url: string) {
