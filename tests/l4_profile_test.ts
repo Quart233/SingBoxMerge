@@ -74,7 +74,7 @@ Deno.test("L4 generateConfig: outbound order, policy skip, template kept", async
     "DoH",
     "direct",
     "block",
-    "proxy",
+    "default",
     "Youtube",
     "src Japan",
     "src misc",
@@ -85,8 +85,10 @@ Deno.test("L4 generateConfig: outbound order, policy skip, template kept", async
 
   const byTag = Object.fromEntries(outbounds.map((o) => [o.tag, o]));
 
-  assertEquals(byTag.proxy, {
-    tag: "proxy",
+  assertEquals(config.route.final, "default");
+  assertEquals(config.route.rule_set, []);
+  assertEquals(byTag.default, {
+    tag: "default",
     type: PolicyType.Selector,
     outbounds: ["src Japan", "src misc"],
   });
@@ -111,7 +113,7 @@ Deno.test("L4 generateConfig keeps template outbounds and does not duplicate tag
   const template = sampleTemplate();
   template.outbounds = [
     { type: "direct", tag: "direct", domain_resolver: "localDns" },
-    { type: "selector", tag: "proxy", outbounds: ["direct"] },
+    { type: "selector", tag: "default", outbounds: ["direct"] },
     {
       type: "vless",
       tag: "Japan | tokyo",
@@ -133,16 +135,13 @@ Deno.test("L4 generateConfig keeps template outbounds and does not duplicate tag
   assertEquals(template.outbounds.length, 3);
   assertEquals(outbounds[0], template.outbounds[0]);
   assertEquals(outbounds[1].outbounds, ["direct"]);
+  assertEquals(config.route.final, "default");
   assertEquals(
-    outbounds.filter((outbound) => outbound.tag === "proxy").length,
+    outbounds.filter((outbound) => outbound.tag === "default").length,
     1,
   );
   assertEquals(
     outbounds.filter((outbound) => outbound.tag === "direct").length,
-    1,
-  );
-  assertEquals(
-    outbounds.filter((outbound) => outbound.tag === "proxy").length,
     1,
   );
   assertEquals(
@@ -188,20 +187,40 @@ Deno.test("L4 validateOutboundGraph: dangling group member throws", async () => 
   );
 });
 
-Deno.test("L4 validateOutboundGraph: dangling route final and rule outbound throw", async () => {
+Deno.test("L4 generateConfig overwrites template final and rule_set", async () => {
   const template = sampleTemplate();
-  template.route = {
-    final: "no-such-final",
-    rules: [{ domain_suffix: ["a.com"], outbound: "direct" }],
+  const source = {
+    ...template,
+    route: {
+      ...template.route,
+      final: "no-such-final",
+      rule_set: [{ tag: "stale", download_detour: "proxy" }],
+    },
   };
   const { value: profile } = await withWarnCapture(() =>
-    Profile.fromResolved(template, policies, [])
+    Profile.fromResolved(source, policies, [], [
+      {
+        tag: "geosite-cn",
+        type: "remote",
+        format: "binary",
+        url: "https://example/cn.srs",
+      },
+    ])
   );
-  assertThrows(
-    () => profile.generateConfig(),
-    Error,
-    'route final missing outbound "no-such-final"',
-  );
+  const config = profile.generateConfig();
+
+  assertEquals(config.route.final, "default");
+  assertEquals(config.route.rule_set, [{
+    tag: "geosite-cn",
+    type: "remote",
+    format: "binary",
+    url: "https://example/cn.srs",
+    download_detour: "default",
+  }]);
+  assertEquals(source.route.final, "no-such-final");
+  assertEquals(source.route.rule_set, [
+    { tag: "stale", download_detour: "proxy" },
+  ]);
 });
 
 Deno.test("L4 validateOutboundGraph: dangling inbound detour throws", async () => {

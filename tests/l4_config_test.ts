@@ -17,6 +17,13 @@ Deno.test("L4 parseProfile: strategies, types, and template outbounds", async ()
   assertEquals(spec.name, "tproxy");
   assertEquals(spec.template, "tproxy.json");
   assertEquals(spec.outbounds[0]?.tag, "localhost");
+  assertEquals(spec.rule_set.length, 13);
+  assertEquals(spec.rule_set[0]?.tag, "geosite-bybit");
+  assertEquals(spec.rule_set.at(-1)?.tag, "geoip-cn");
+  assertEquals(
+    spec.rule_set.every((ruleSet) => !("download_detour" in ruleSet)),
+    true,
+  );
   assertEquals(
     spec.providers.map((provider) => provider.name),
     ["daniu", "facmeta"],
@@ -90,6 +97,17 @@ lab:
     Error,
     "upstream is not a URL",
   );
+  assertThrows(
+    () =>
+      parseProfile(`
+lab:
+  template: tproxy.json
+  rule_set:
+    - type: remote
+`),
+    Error,
+    "missing tag",
+  );
 });
 
 Deno.test("L4 loadProfile: assembles providers by strategy and type", async () => {
@@ -109,6 +127,13 @@ Deno.test("L4 loadProfile: assembles providers by strategy and type", async () =
       lab: {
         template,
         outbounds: [{ tag: "Localhost", type: "vmess", server: "127.0.0.1" }],
+        rule_set: [{
+          tag: "geosite-cn",
+          type: "remote",
+          format: "binary",
+          url: "https://example/cn.srs",
+          download_detour: "proxy",
+        }],
         providers: {
           daniu: {
             prefix: "RegExp",
@@ -126,8 +151,17 @@ Deno.test("L4 loadProfile: assembles providers by strategy and type", async () =
   );
 
   const profile = await loadProfile(config);
-  const tags = (profile.generateConfig().outbounds as Array<{ tag: string }>)
+  const generated = profile.generateConfig();
+  const tags = (generated.outbounds as Array<{ tag: string }>)
     .map((outbound) => outbound.tag);
+  assertEquals(generated.route.final, "default");
+  assertEquals(generated.route.rule_set, [{
+    tag: "geosite-cn",
+    type: "remote",
+    format: "binary",
+    url: "https://example/cn.srs",
+    download_detour: "default",
+  }]);
 
   assertEquals(tags.includes("Localhost"), true);
   assertEquals(tags.includes("direct"), true);

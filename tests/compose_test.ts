@@ -48,7 +48,7 @@ Deno.test("compose: Profile.create merges template file and provider", async () 
   assertEquals(tags.includes("Youtube"), true);
   assertEquals(tags.includes("src Japan"), true);
   assertEquals(tags.includes("Japan | tokyo"), true);
-  assertEquals(config.route.final, "proxy");
+  assertEquals(config.route.final, "default");
   assertEquals(
     outbounds.find((o) => o.tag === "src")?.type,
     PolicyType.URLTest,

@@ -1,7 +1,7 @@
 import {
   type EndpointConfig,
-  outboundTag,
   type OutboundTag,
+  outboundTag,
   Policy,
   type PolicyConfig,
   PolicyType,
@@ -21,11 +21,22 @@ const seedPolicies: PolicyConfig[] = [
   { type: PolicyType.Block, tag: outboundTag("block") },
 ];
 
+// route.final 是默认出口。模板里的 final 会在生成时覆盖成这个 tag。
+const defaultOutboundTag = outboundTag("default");
+
+export interface RuleSetConfig {
+  tag: string;
+  type: string;
+  format: string;
+  url: string;
+}
+
 interface ProfileConfig {
   template: string;
   policies?: PolicyConfig[];
   providers: Promise<Provider>[];
   outbounds?: EndpointConfig[];
+  rule_set?: RuleSetConfig[];
 }
 
 type OutboundConfig = EndpointConfig | PolicyConfig | {
@@ -44,16 +55,19 @@ export class Profile {
   private rules: Rule[];
   private policies: Policy[];
   private providers: Provider[];
+  private ruleSets: RuleSetConfig[];
   private cachedConfig: Template | null = null;
 
   private constructor(
     template: Template,
     policies: PolicyConfig[],
     providers: Provider[],
+    ruleSets: RuleSetConfig[],
   ) {
     this.template = template;
     this.policies = policies.map((config) => new Policy(config));
     this.providers = providers;
+    this.ruleSets = ruleSets;
     this.rules = template.route.rules ?? [];
     this.validateRules();
   }
@@ -62,12 +76,13 @@ export class Profile {
     template: Template,
     policies: PolicyConfig[],
     providers: Provider[],
+    ruleSets: RuleSetConfig[] = [],
   ) {
     if (!template?.route) {
       throw new Error("Invalid template: missing route");
     }
 
-    return new Profile(template, policies, providers);
+    return new Profile(template, policies, providers, ruleSets);
   }
 
   static async create(config: ProfileConfig) {
@@ -82,6 +97,7 @@ export class Profile {
       template,
       config.policies ?? seedPolicies,
       providers,
+      config.rule_set ?? [],
     );
   }
 
@@ -137,13 +153,15 @@ export class Profile {
       );
   }
 
-  public generateProxyPolicy(
+  public generateDefaultPolicy(
     members: OutboundTag[],
     reserved: Set<OutboundTag>,
   ): Policy | undefined {
-    const tag = outboundTag("proxy");
-    if (reserved.has(tag)) return undefined;
-    return new Policy({ tag, type: PolicyType.Selector }, members);
+    if (reserved.has(defaultOutboundTag)) return undefined;
+    return new Policy(
+      { tag: defaultOutboundTag, type: PolicyType.Selector },
+      members,
+    );
   }
 
   public generateUrlTestPolicies(reserved: Set<OutboundTag>): Policy[] {
@@ -160,7 +178,10 @@ export class Profile {
   // Graph validation: fail at generation time instead of sing-box startup.
   // Nodes are outbound tags; edges live in declarative fields (group members,
   // detour chains, inbound detour, route/rule references).
-  private validateOutboundGraph(outbounds: OutboundConfig[]): void {
+  private validateOutboundGraph(
+    outbounds: OutboundConfig[],
+    route: { final?: unknown; rule_set?: unknown },
+  ): void {
     const tags = new Set<string>();
     for (const outbound of outbounds) {
       const tag = outbound?.tag as string | undefined;
@@ -209,17 +230,34 @@ export class Profile {
       if (typeof inbound?.detour !== "string") continue;
       if (!tags.has(inbound.detour)) {
         throw new Error(
-          `Dangling outbound reference: inbound "${inbound.tag ?? "?"}" detour missing outbound "${inbound.detour}"`,
+          `Dangling outbound reference: inbound "${
+            inbound.tag ?? "?"
+          }" detour missing outbound "${inbound.detour}"`,
         );
       }
     }
 
-    // Route namespace references.
-    const route = this.template.route as { final?: unknown };
+    // Route namespace references. final is the generated default, not the template value.
     if (typeof route.final === "string" && !tags.has(route.final)) {
       throw new Error(
         `Dangling outbound reference: route final missing outbound "${route.final}"`,
       );
+    }
+    if (Array.isArray(route.rule_set)) {
+      for (const ruleSet of route.rule_set) {
+        if (typeof ruleSet !== "object" || ruleSet == null) continue;
+        const detour =
+          (ruleSet as { download_detour?: unknown }).download_detour;
+        if (typeof detour !== "string") continue;
+        if (!tags.has(detour)) {
+          const tag = (ruleSet as { tag?: unknown }).tag;
+          throw new Error(
+            `Dangling outbound reference: rule_set "${
+              typeof tag === "string" ? tag : "?"
+            }" download_detour missing outbound "${detour}"`,
+          );
+        }
+      }
     }
     this.rules.forEach((rule, index) => {
       if (typeof rule.outbound === "string" && !tags.has(rule.outbound)) {
@@ -263,13 +301,13 @@ export class Profile {
       new Set(countryGroups.map((group) => group.config.tag)),
     );
     const countryTags = countryGroups.map((group) => group.config.tag);
-    const proxy = this.generateProxyPolicy(countryTags, reserved);
-    if (proxy) reserved.add(proxy.config.tag);
+    const defaultPolicy = this.generateDefaultPolicy(countryTags, reserved);
+    if (defaultPolicy) reserved.add(defaultPolicy.config.tag);
     const urltests = this.generateUrlTestPolicies(reserved);
     for (const policy of urltests) reserved.add(policy.config.tag);
 
     const generated = [
-      proxy,
+      defaultPolicy,
       ...this.generateRulePolicies(countryTags, reserved),
       ...countryGroups,
       ...urltests,
@@ -291,11 +329,21 @@ export class Profile {
     }
 
     const finalOutbounds = [...templateOutbounds, ...extras];
-    this.validateOutboundGraph(finalOutbounds);
+    // 模板的 final / rule_set 不采用：final 固定为默认出口，rule_set 来自 profile。
+    const route = {
+      ...this.template.route,
+      final: defaultOutboundTag,
+      rule_set: this.ruleSets.map((ruleSet) => ({
+        ...ruleSet,
+        download_detour: defaultOutboundTag,
+      })),
+    };
+    this.validateOutboundGraph(finalOutbounds, route);
 
     this.cachedConfig = {
       ...this.template,
       outbounds: finalOutbounds,
+      route,
     };
     return this.cachedConfig;
   }

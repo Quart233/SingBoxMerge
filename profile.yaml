@@ -13,6 +13,59 @@ tproxy: # [profile]
       "network": "tcp"
     }
   ] # JSON Schema
+  rule_set:
+    - tag: geosite-bybit
+      type: remote
+      format: binary
+      url: "https://cdn.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@sing/geo/geosite/bybit.srs"
+    - tag: geosite-openai
+      type: remote
+      format: binary
+      url: "https://testingcf.jsdelivr.net/gh/Toperlock/sing-box-geosite@main/rule/OpenAI.srs"
+    - tag: geosite-youtube
+      type: remote
+      format: binary
+      url: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@sing/geo/geosite/youtube.srs"
+    - tag: geosite-spotify
+      type: remote
+      format: binary
+      url: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@sing/geo/geosite/spotify.srs"
+    - tag: geoip-google
+      type: remote
+      format: binary
+      url: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@sing/geo/geoip/google.srs"
+    - tag: geosite-google
+      type: remote
+      format: binary
+      url: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@sing/geo/geosite/google.srs"
+    - tag: geoip-telegram
+      type: remote
+      format: binary
+      url: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@sing/geo/geoip/telegram.srs"
+    - tag: geosite-telegram
+      type: remote
+      format: binary
+      url: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@sing/geo/geosite/telegram.srs"
+    - tag: geoip-twitter
+      type: remote
+      format: binary
+      url: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@sing/geo/geoip/twitter.srs"
+    - tag: geosite-twitter
+      type: remote
+      format: binary
+      url: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@sing/geo/geosite/twitter.srs"
+    - tag: geosite-apple
+      type: remote
+      format: binary
+      url: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@sing/geo/geosite/apple.srs"
+    - tag: geosite-cn
+      type: remote
+      format: binary
+      url: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@sing/geo/geosite/cn.srs"
+    - tag: geoip-cn
+      type: remote
+      format: binary
+      url: "https://testingcf.jsdelivr.net/gh/MetaCubeX/meta-rules-dat@sing/geo/geoip/cn.srs"
   providers:
     daniu:
       prefix: Region

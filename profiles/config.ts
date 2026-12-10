@@ -8,7 +8,7 @@ import {
   EndpointType,
   outboundTag,
 } from "../outbounds/mod.ts";
-import { Profile } from "./profile.ts";
+import { Profile, type RuleSetConfig } from "./profile.ts";
 import {
   assembleProvider,
   type ProviderSpec,
@@ -21,6 +21,7 @@ export interface ProfileSpec {
   name: string;
   template: string;
   outbounds: EndpointConfig[];
+  rule_set: RuleSetConfig[];
   providers: ProviderSpec[];
 }
 
@@ -93,6 +94,30 @@ function asOutbounds(raw: unknown): EndpointConfig[] {
   });
 }
 
+function asRuleSets(raw: unknown): RuleSetConfig[] {
+  if (raw == null) return [];
+  if (!Array.isArray(raw)) {
+    throw new Error("Invalid rule_set: expected an array");
+  }
+  return raw.map((item, index) => {
+    const record = asRecord(item, `Invalid rule_set at index ${index}`);
+    const { tag, type, format, url } = record;
+    if (typeof tag !== "string" || tag === "") {
+      throw new Error(`Invalid rule_set at index ${index}: missing tag`);
+    }
+    if (
+      typeof type !== "string" || type === "" ||
+      typeof format !== "string" || format === "" ||
+      typeof url !== "string" || url === ""
+    ) {
+      throw new Error(
+        `Invalid rule_set at index ${index}: missing type, format, or url`,
+      );
+    }
+    return { tag, type, format, url };
+  });
+}
+
 function asProviders(raw: unknown): ProviderSpec[] {
   if (raw == null) return [];
   const providers = asRecord(raw, "Invalid providers: expected a name map");
@@ -141,6 +166,7 @@ export function parseProfile(text: string, name?: string): ProfileSpec {
     name: selected,
     template: profile.template,
     outbounds: asOutbounds(profile.outbounds),
+    rule_set: asRuleSets(profile.rule_set),
     providers: asProviders(profile.providers),
   };
 }
@@ -168,6 +194,7 @@ export async function loadProfile(
   return await Profile.create({
     template: resolveTemplate(spec.template, configUrl),
     outbounds: spec.outbounds,
+    rule_set: spec.rule_set,
     providers: spec.providers.map(assembleProvider),
   });
 }

@@ -43,7 +43,7 @@ async function withFixtures() {
 }
 
 function assertFixtureOutbounds(tags: string[]) {
-  assertEquals(tags.includes("proxy"), true);
+  assertEquals(tags.includes("default"), true);
   assertEquals(tags.includes("Youtube"), true);
   assertEquals(tags.includes("Japan | tokyo"), true);
 }
