@@ -23,6 +23,12 @@ const seedPolicies: PolicyConfig[] = [
 
 // route.final 是默认出口。模板里的 final 会在生成时覆盖成这个 tag。
 const defaultOutboundTag = outboundTag("default");
+// hijack-dns 和 proxyDns 成对出现，由 profile 的 dns-hijack 决定留不留。
+// logical route action 不读模板，打开时由程序生成。
+const hijackDnsAction = "hijack-dns";
+const logicalRuleType = "logical";
+const proxyDnsTag = "proxyDns";
+const localDnsTag = "localDns";
 
 export interface RuleSetConfig {
   tag: string;
@@ -37,6 +43,7 @@ interface ProfileConfig {
   providers: Promise<Provider>[];
   outbounds?: EndpointConfig[];
   rule_set?: RuleSetConfig[];
+  dnsHijack?: boolean;
 }
 
 type OutboundConfig = EndpointConfig | PolicyConfig | {
@@ -56,6 +63,7 @@ export class Profile {
   private policies: Policy[];
   private providers: Provider[];
   private ruleSets: RuleSetConfig[];
+  private dnsHijack: boolean;
   private cachedConfig: Template | null = null;
 
   private constructor(
@@ -63,12 +71,17 @@ export class Profile {
     policies: PolicyConfig[],
     providers: Provider[],
     ruleSets: RuleSetConfig[],
+    dnsHijack: boolean,
   ) {
     this.template = template;
     this.policies = policies.map((config) => new Policy(config));
     this.providers = providers;
     this.ruleSets = ruleSets;
-    this.rules = template.route.rules ?? [];
+    this.dnsHijack = dnsHijack;
+    this.rules = withLogicalActions(
+      template.route.rules ?? [],
+      dnsHijack,
+    );
     this.validateRules();
   }
 
@@ -77,12 +90,13 @@ export class Profile {
     policies: PolicyConfig[],
     providers: Provider[],
     ruleSets: RuleSetConfig[] = [],
+    dnsHijack = false,
   ) {
     if (!template?.route) {
       throw new Error("Invalid template: missing route");
     }
 
-    return new Profile(template, policies, providers, ruleSets);
+    return new Profile(template, policies, providers, ruleSets, dnsHijack);
   }
 
   static async create(config: ProfileConfig) {
@@ -98,6 +112,7 @@ export class Profile {
       config.policies ?? seedPolicies,
       providers,
       config.rule_set ?? [],
+      config.dnsHijack ?? false,
     );
   }
 
@@ -332,6 +347,7 @@ export class Profile {
     // 模板的 final / rule_set 不采用：final 固定为默认出口，rule_set 来自 profile。
     const route = {
       ...this.template.route,
+      rules: this.rules,
       final: defaultOutboundTag,
       rule_set: this.ruleSets.map((ruleSet) => ({
         ...ruleSet,
@@ -342,13 +358,67 @@ export class Profile {
 
     this.cachedConfig = {
       ...this.template,
+      dns: this.dnsConfig(),
       outbounds: finalOutbounds,
       route,
     };
     return this.cachedConfig;
   }
 
+  // dns-hijack 关闭时，proxyDns 和引用它的 DNS 规则一起去掉。
+  private dnsConfig(): unknown {
+    const dns = this.template.dns;
+    if (
+      this.dnsHijack || dns == null || typeof dns !== "object" ||
+      Array.isArray(dns)
+    ) {
+      return dns;
+    }
+    const record = { ...(dns as Record<string, unknown>) };
+    if (Array.isArray(record.servers)) {
+      record.servers = record.servers.filter((server) =>
+        !hasTag(server, proxyDnsTag)
+      );
+    }
+    if (Array.isArray(record.rules)) {
+      record.rules = record.rules.filter((rule) =>
+        !selectsServer(rule, proxyDnsTag)
+      );
+    }
+    if (record.final === proxyDnsTag) record.final = localDnsTag;
+    return record;
+  }
+
   public resetCache(): void {
     this.cachedConfig = null;
   }
+}
+
+function logicalActions(dnsHijack: boolean): Rule[] {
+  if (!dnsHijack) return [];
+  return [{
+    type: logicalRuleType,
+    mode: "or",
+    rules: [{ port: 53 }, { protocol: "dns" }],
+    action: hijackDnsAction,
+  }];
+}
+
+// 丢掉模板里的 logical action，插到开头的 sniff 等 action 规则之后。
+function withLogicalActions(rules: Rule[], dnsHijack: boolean): Rule[] {
+  const source = rules.filter((rule) => rule.type !== logicalRuleType);
+  const splitAt = source.findIndex((rule) => !rule.action || rule.outbound);
+  const head = splitAt === -1 ? source : source.slice(0, splitAt);
+  const tail = splitAt === -1 ? [] : source.slice(splitAt);
+  return [...head, ...logicalActions(dnsHijack), ...tail];
+}
+
+function hasTag(value: unknown, tag: string): boolean {
+  return typeof value === "object" && value != null &&
+    (value as { tag?: unknown }).tag === tag;
+}
+
+function selectsServer(value: unknown, server: string): boolean {
+  return typeof value === "object" && value != null &&
+    (value as { server?: unknown }).server === server;
 }

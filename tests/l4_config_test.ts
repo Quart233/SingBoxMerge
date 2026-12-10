@@ -16,6 +16,7 @@ Deno.test("L4 parseProfile: strategies, types, and template outbounds", async ()
 
   assertEquals(spec.name, "tproxy");
   assertEquals(spec.template, "tproxy.json");
+  assertEquals(spec.dnsHijack, true);
   assertEquals(spec.outbounds[0]?.tag, "localhost");
   assertEquals(spec.rule_set.length, 13);
   assertEquals(spec.rule_set[0]?.tag, "geosite-bybit");
@@ -108,6 +109,16 @@ lab:
     Error,
     "missing tag",
   );
+  assertThrows(
+    () =>
+      parseProfile(`
+lab:
+  template: tproxy.json
+  dns-hijack: yes
+`),
+    Error,
+    "Invalid dns-hijack: expected a boolean",
+  );
 });
 
 Deno.test("L4 loadProfile: assembles providers by strategy and type", async () => {
@@ -126,6 +137,7 @@ Deno.test("L4 loadProfile: assembles providers by strategy and type", async () =
     stringify({
       lab: {
         template,
+        "dns-hijack": false,
         outbounds: [{ tag: "Localhost", type: "vmess", server: "127.0.0.1" }],
         rule_set: [{
           tag: "geosite-cn",

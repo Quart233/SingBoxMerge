@@ -1,5 +1,6 @@
 tproxy: # [profile]
   template: tproxy.json
+  dns-hijack: true
   outbounds: [
     {
       "tag": "localhost",

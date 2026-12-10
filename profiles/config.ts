@@ -22,6 +22,7 @@ export interface ProfileSpec {
   template: string;
   outbounds: EndpointConfig[];
   rule_set: RuleSetConfig[];
+  dnsHijack: boolean;
   providers: ProviderSpec[];
 }
 
@@ -118,6 +119,14 @@ function asRuleSets(raw: unknown): RuleSetConfig[] {
   });
 }
 
+function asDnsHijack(value: unknown): boolean {
+  if (value == null) return false;
+  if (typeof value !== "boolean") {
+    throw new Error("Invalid dns-hijack: expected a boolean");
+  }
+  return value;
+}
+
 function asProviders(raw: unknown): ProviderSpec[] {
   if (raw == null) return [];
   const providers = asRecord(raw, "Invalid providers: expected a name map");
@@ -167,6 +176,7 @@ export function parseProfile(text: string, name?: string): ProfileSpec {
     template: profile.template,
     outbounds: asOutbounds(profile.outbounds),
     rule_set: asRuleSets(profile.rule_set),
+    dnsHijack: asDnsHijack(profile["dns-hijack"]),
     providers: asProviders(profile.providers),
   };
 }
@@ -195,6 +205,7 @@ export async function loadProfile(
     template: resolveTemplate(spec.template, configUrl),
     outbounds: spec.outbounds,
     rule_set: spec.rule_set,
+    dnsHijack: spec.dnsHijack,
     providers: spec.providers.map(assembleProvider),
   });
 }

@@ -223,6 +223,73 @@ Deno.test("L4 generateConfig overwrites template final and rule_set", async () =
   ]);
 });
 
+Deno.test("L4 generateConfig: dns-hijack keeps or drops the proxyDns pair", async () => {
+  const template = sampleTemplate();
+  const source = {
+    ...template,
+    dns: {
+      servers: [
+        { tag: "localDns", type: "local" },
+        {
+          tag: "proxyDns",
+          type: "https",
+          server: "1.1.1.1",
+          detour: "default",
+        },
+      ],
+      rules: [
+        { clash_mode: "direct", server: "localDns" },
+        { clash_mode: "global", server: "proxyDns" },
+      ],
+      final: "proxyDns",
+    },
+    route: {
+      ...template.route,
+      rules: [
+        { action: "sniff" },
+        {
+          type: "logical",
+          mode: "and",
+          rules: [{ port: 1 }],
+          action: "hijack-dns",
+        },
+        ...template.route.rules,
+      ],
+    },
+  };
+  const generated = {
+    type: "logical",
+    mode: "or",
+    rules: [{ port: 53 }, { protocol: "dns" }],
+    action: "hijack-dns",
+  };
+
+  const off = Profile.fromResolved(source, policies, [], [], false)
+    .generateConfig();
+  assertEquals(
+    off.route.rules.some((rule) => rule.action === "hijack-dns"),
+    false,
+  );
+  assertEquals(off.route.rules[0], { action: "sniff" });
+  assertEquals(off.dns, {
+    servers: [{ tag: "localDns", type: "local" }],
+    rules: [{ clash_mode: "direct", server: "localDns" }],
+    final: "localDns",
+  });
+
+  const on = Profile.fromResolved(source, policies, [], [], true)
+    .generateConfig();
+  assertEquals(on.route.rules[0], { action: "sniff" });
+  assertEquals(on.route.rules[1], generated);
+  assertEquals(
+    on.route.rules.filter((rule) => rule.type === "logical"),
+    [generated],
+  );
+  assertEquals(on.dns, source.dns);
+  assertEquals(source.route.rules[1]?.action, "hijack-dns");
+  assertEquals(source.dns.final, "proxyDns");
+});
+
 Deno.test("L4 validateOutboundGraph: dangling inbound detour throws", async () => {
   const template = sampleTemplate();
   template.inbounds = [{ tag: "mixed-in", type: "mixed", detour: "ghost" }];
