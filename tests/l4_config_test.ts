@@ -10,6 +10,7 @@ import {
   parseProfile,
   parseProfiles,
 } from "../profiles/config.ts";
+import { SingBoxTarget } from "../profiles/target.ts";
 import { Strategy, UpstreamType } from "../providers/mod.ts";
 import { sampleNodes, sampleTemplate, writeJsonFixture } from "./helpers.ts";
 
@@ -260,16 +261,31 @@ Deno.test("L4 loadProfile: assembles providers by strategy and type", async () =
   );
 
   const profile = await loadProfile(config);
-  const generated = profile.generateConfig();
-  const tags = (generated.outbounds as Array<{ tag: string }>)
-    .map((outbound) => outbound.tag);
-  assertEquals(generated.route.final, "default");
-  assertEquals(generated.route.rule_set, [{
+  const legacy = profile.generateConfig();
+  assertEquals("http_clients" in legacy, false);
+  assertEquals(legacy.route.default_http_client, undefined);
+  assertEquals(legacy.route.rule_set, [{
     tag: "geosite-cn",
     type: "remote",
     format: "binary",
     url: "https://example/cn.srs",
     download_detour: "default",
+  }]);
+  const generated = profile.generateConfig(SingBoxTarget.V1_14_0);
+  const tags = (generated.outbounds as Array<{ tag: string }>)
+    .map((outbound) => outbound.tag);
+  assertEquals(generated.route.final, "default");
+  assertEquals(generated.http_clients, [{
+    tag: "rule-set",
+    detour: "default",
+  }]);
+  assertEquals(generated.route.default_http_client, "rule-set");
+  assertEquals(generated.route.rule_set, [{
+    tag: "geosite-cn",
+    type: "remote",
+    format: "binary",
+    url: "https://example/cn.srs",
+    http_client: "rule-set",
   }]);
   assertEquals(generated.route.rules.at(-1), {
     rule_set: ["geosite-cn"],

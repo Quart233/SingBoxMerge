@@ -11,6 +11,7 @@ import {
   PolicyType,
 } from "../outbounds/mod.ts";
 import { Profile } from "../profiles/profile.ts";
+import { SingBoxTarget } from "../profiles/target.ts";
 import {
   leaf,
   policies,
@@ -87,6 +88,8 @@ Deno.test("L4 generateConfig: outbound order, policy skip, template kept", async
 
   assertEquals(config.route.final, "default");
   assertEquals(config.route.rule_set, []);
+  assertEquals("http_clients" in config, false);
+  assertEquals("default_http_client" in config.route, false);
   assertEquals(byTag.default, {
     tag: "default",
     type: PolicyType.Selector,
@@ -400,20 +403,41 @@ Deno.test("L4 generateConfig overwrites template final and rule_set", async () =
       },
     ])
   );
-  const config = profile.generateConfig();
+  const config = profile.generateConfig(SingBoxTarget.V1_14_0);
 
   assertEquals(config.route.final, "default");
+  assertEquals(config.http_clients, [{
+    tag: "rule-set",
+    detour: "default",
+  }]);
+  assertEquals(config.route.default_http_client, "rule-set");
   assertEquals(config.route.rule_set, [{
+    tag: "geosite-cn",
+    type: "remote",
+    format: "binary",
+    url: "https://example/cn.srs",
+    http_client: "rule-set",
+  }]);
+  assertEquals(source.route.final, "no-such-final");
+  assertEquals(source.route.rule_set, [
+    { tag: "stale", download_detour: "proxy" },
+  ]);
+
+  const legacy = profile.generateConfig();
+  assertEquals("http_clients" in legacy, false);
+  assertEquals(legacy.route.default_http_client, undefined);
+  assertEquals(legacy.route.rule_set, [{
     tag: "geosite-cn",
     type: "remote",
     format: "binary",
     url: "https://example/cn.srs",
     download_detour: "default",
   }]);
-  assertEquals(source.route.final, "no-such-final");
-  assertEquals(source.route.rule_set, [
-    { tag: "stale", download_detour: "proxy" },
-  ]);
+  const newest = profile.generateConfig(SingBoxTarget.V1_16_0);
+  assertEquals(newest.http_clients, config.http_clients);
+  assertEquals(newest.route.rule_set, config.route.rule_set);
+  assertEquals(newest.route.default_http_client, config.route.default_http_client);
+  assertEquals(newest === config, false);
 });
 
 Deno.test("L4 generateConfig: dns-hijack keeps or drops the proxyDns pair", async () => {

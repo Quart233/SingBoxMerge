@@ -9,6 +9,7 @@ import {
 } from "../outbounds/mod.ts";
 import { Provider } from "../providers/mod.ts";
 import { loadData } from "../utils/file.ts";
+import { fallbackTarget, SingBoxTarget } from "./target.ts";
 
 interface Rule {
   outbound?: string;
@@ -30,6 +31,9 @@ const hijackDnsAction = "hijack-dns";
 const logicalRuleType = "logical";
 const proxyDnsTag = "proxyDns";
 const localDnsTag = "localDns";
+// 远程规则集的下载方式由 target 决定。1.12 写 download_detour；1.14 和 1.16 走 HTTP 客户端。
+const remoteRuleSetType = "remote";
+const ruleSetHttpClientTag = "rule-set";
 
 export interface RuleSetConfig {
   tag: string;
@@ -72,7 +76,7 @@ export class Profile {
   private providers: Provider[];
   private ruleSets: RuleSetConfig[];
   private dnsHijack: boolean;
-  private cachedConfig: Template | null = null;
+  private cachedConfigs = new Map<SingBoxTarget, Template>();
 
   private constructor(
     template: Template,
@@ -229,7 +233,12 @@ export class Profile {
   // detour chains, inbound detour, route/rule references).
   private validateOutboundGraph(
     outbounds: OutboundConfig[],
-    route: { final?: unknown; rule_set?: unknown },
+    route: {
+      final?: unknown;
+      rule_set?: unknown;
+      default_http_client?: unknown;
+    },
+    httpClients: HttpClientConfig[],
   ): void {
     const tags = new Set<string>();
     for (const outbound of outbounds) {
@@ -292,20 +301,51 @@ export class Profile {
         `Dangling outbound reference: route final missing outbound "${route.final}"`,
       );
     }
+    const clientTags = new Set<string>();
+    for (const client of httpClients) {
+      if (clientTags.has(client.tag)) {
+        throw new Error(`Duplicate http client tag: ${client.tag}`);
+      }
+      clientTags.add(client.tag);
+      if (tags.has(client.detour)) continue;
+      throw new Error(
+        `Dangling outbound reference: http client "${client.tag}" detour missing outbound "${client.detour}"`,
+      );
+    }
+    if (
+      typeof route.default_http_client === "string" &&
+      !clientTags.has(route.default_http_client)
+    ) {
+      throw new Error(
+        `Dangling http client reference: route default_http_client missing http client "${route.default_http_client}"`,
+      );
+    }
     if (Array.isArray(route.rule_set)) {
       for (const ruleSet of route.rule_set) {
         if (typeof ruleSet !== "object" || ruleSet == null) continue;
-        const detour =
-          (ruleSet as { download_detour?: unknown }).download_detour;
-        if (typeof detour !== "string") continue;
-        if (!tags.has(detour)) {
-          const tag = (ruleSet as { tag?: unknown }).tag;
+        const record = ruleSet as {
+          tag?: unknown;
+          http_client?: unknown;
+          download_detour?: unknown;
+        };
+        const tag = typeof record.tag === "string" ? record.tag : "?";
+        if (
+          typeof record.download_detour === "string" &&
+          !tags.has(record.download_detour)
+        ) {
           throw new Error(
-            `Dangling outbound reference: rule_set "${
-              typeof tag === "string" ? tag : "?"
-            }" download_detour missing outbound "${detour}"`,
+            `Dangling outbound reference: rule_set "${tag}" download_detour missing outbound "${record.download_detour}"`,
           );
         }
+        if (
+          typeof record.http_client !== "string" ||
+          clientTags.has(record.http_client)
+        ) {
+          continue;
+        }
+        throw new Error(
+          `Dangling http client reference: rule_set "${tag}" http_client missing http client "${record.http_client}"`,
+        );
       }
     }
     this.rules.forEach((rule, index) => {
@@ -337,10 +377,10 @@ export class Profile {
   }
 
   // Profile endpoints stay. Missing policies and subscription endpoints are appended by tag.
-  generateConfig() {
-    if (this.cachedConfig) {
-      return this.cachedConfig;
-    }
+  // 省略 target 时用最老的一份，和非官方客户端的回退一致。
+  generateConfig(target: SingBoxTarget = fallbackTarget): Template {
+    const cached = this.cachedConfigs.get(target);
+    if (cached) return cached;
 
     const profileOutbounds = this.endpoints.map((endpoint) =>
       endpoint.toConfig()
@@ -395,27 +435,29 @@ export class Profile {
 
     const finalOutbounds = [...profileOutbounds, ...extras];
     // 模板的 final / rule_set 不采用：final 固定为默认出口，rule_set 来自配置文件顶层。
+    const download = ruleSetDownload(target, this.ruleSets);
     const route = {
       ...this.template.route,
       rules: this.rules,
       final: defaultOutboundTag,
-      rule_set: this.ruleSets.map((ruleSet) => ({
-        ...ruleSet,
-        download_detour: defaultOutboundTag,
-      })),
+      ...download.routeFields,
     };
     this.validateRuleSetRefs();
-    this.validateOutboundGraph(finalOutbounds, route);
+    this.validateOutboundGraph(finalOutbounds, route, download.httpClients);
 
     const { outbounds: _templateOutbounds, ...template } = this
       .template as Template & { outbounds?: unknown };
-    this.cachedConfig = {
+    const config = {
       ...template,
       dns: this.dnsConfig(),
+      ...(download.httpClients.length > 0
+        ? { http_clients: download.httpClients }
+        : {}),
       outbounds: finalOutbounds,
       route,
     };
-    return this.cachedConfig;
+    this.cachedConfigs.set(target, config);
+    return config;
   }
 
   // 路由里的 rule_set 名必须是 profile 要下载的那些。DNS 规则不在这里。
@@ -456,7 +498,7 @@ export class Profile {
   }
 
   public resetCache(): void {
-    this.cachedConfig = null;
+    this.cachedConfigs.clear();
   }
 }
 
@@ -480,6 +522,62 @@ function uniqueTags(tags: OutboundTag[]): OutboundTag[] {
     seen.add(tag);
     return true;
   });
+}
+
+interface HttpClientConfig {
+  tag: string;
+  detour: OutboundTag;
+}
+
+function remoteHttpClients(ruleSets: RuleSetConfig[]): HttpClientConfig[] {
+  if (!ruleSets.some((ruleSet) => ruleSet.type === remoteRuleSetType)) {
+    return [];
+  }
+  return [{ tag: ruleSetHttpClientTag, detour: defaultOutboundTag }];
+}
+
+function ruleSetDownload(target: SingBoxTarget, ruleSets: RuleSetConfig[]) {
+  switch (target) {
+    case SingBoxTarget.V1_12_0:
+      return {
+        httpClients: [] as HttpClientConfig[],
+        routeFields: { rule_set: withDownloadDetour(ruleSets) },
+      };
+    case SingBoxTarget.V1_14_0:
+    case SingBoxTarget.V1_16_0: {
+      const httpClients = remoteHttpClients(ruleSets);
+      return {
+        httpClients,
+        routeFields: {
+          ...defaultHttpClient(httpClients),
+          rule_set: withHttpClient(ruleSets),
+        },
+      };
+    }
+  }
+}
+
+function withDownloadDetour(ruleSets: RuleSetConfig[]) {
+  return ruleSets.map(({ tag, type, format, url }) =>
+    type === remoteRuleSetType
+      ? { tag, type, format, url, download_detour: defaultOutboundTag }
+      : { tag, type, format, url }
+  );
+}
+
+function withHttpClient(ruleSets: RuleSetConfig[]) {
+  return ruleSets.map(({ tag, type, format, url }) =>
+    type === remoteRuleSetType
+      ? { tag, type, format, url, http_client: ruleSetHttpClientTag }
+      : { tag, type, format, url }
+  );
+}
+
+function defaultHttpClient(
+  clients: HttpClientConfig[],
+): { default_http_client: string } | Record<string, never> {
+  const tag = clients[0]?.tag;
+  return tag == null ? {} : { default_http_client: tag };
 }
 
 function withoutRuleSetRoutes(rules: Rule[]): Rule[] {

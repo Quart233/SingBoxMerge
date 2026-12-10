@@ -45,8 +45,10 @@ JSON 订阅里的节点已经是端点，原样保留，不再按协议重写。
 6. 生成名为 `default` 的
    `selector`，成员先是配置文件顶层的端点，再是地区组。同名只留一次。`route.final`
    覆盖成这个 tag。顶层端点或种子策略里已有同名出站则不再生成。
-7. `route.rule_set` 来自配置文件顶层，不读模板。每条的 `download_detour` 写成
-   `default`。
+7. `route.rule_set` 来自配置文件顶层，不读模板。下载方式由 target 决定。
+   `1.12.0` 给远程规则集写 `download_detour: default`。`1.14.0` 和 `1.16.0`
+   生成 `detour` 为 `default` 的 HTTP 客户端，写入顶层 `http_clients` 和
+   `route.default_http_client`，并把每条的 `http_client` 设成它。
 8. logical 路由动作不读模板，模板里的 `type: logical` 规则丢掉。`dns-hijack`
    为真时，在开头的 action 规则（如 `sniff`）之后插入一条：端口 53 或协议
    `dns`，动作 `hijack-dns`，并保留模板里的
@@ -68,11 +70,14 @@ JSON 订阅里的节点已经是端点，原样保留，不再按协议重写。
 ## 用法
 
 ```sh
-deno run --allow-read --allow-net main.ts generate -n tproxy
+deno run --allow-read --allow-net main.ts generate -n tproxy --target 1.14.0
 deno run --allow-read --allow-net main.ts server -p 3000 -l 127.0.0.1
 ```
 
-`server` 按路径选 profile：`GET /tproxy`、`/socks5`、`/mobile`。
+`server` 按路径选 profile：`GET /tproxy`、`/socks5`、`/mobile`。官方客户端拉订阅时带
+User-Agent，例如 `SFA (sing-box 1.14.4; language zh_CN)`。`SFA`、`SFI`、`SFM`、
+`SFT`、`SFW`、`SFL` 都认。程序读其中的 sing-box 版本：不到 1.14 用 `1.12.0`，不到
+1.16 用 `1.14.0`，否则用 `1.16.0`。`1.14.0-rc.3` 仍按 `1.14.0`，预发布后缀不降档。对不上的 UA，包括没有 UA，按 `1.12.0` 回退。
 
 配置写在 `profile.yaml`，不在 `main.ts` 里写死。顶层除了 profile 名，还有共用的
 `providers`、`rule_set` 和 `outbounds`。现有 profile 是
@@ -83,17 +88,20 @@ deno run --allow-read --allow-net main.ts server -p 3000 -l 127.0.0.1
 里的前缀换成订阅源名。`type` 是 `base64` 或 `json`，`upstream` 是订阅
 URL。`outbounds` 是端点 JSON，按 tag 写进生成结果，并作为 `default`
 的成员排在地区组前面。不从模板读。`rule_set` 每项要有
-`tag`、`type`、`format`、`url`；不要写 `download_detour`，生成时会填成
-`default`。`rules` 是 geosite/geoip 路由，每项只有 `rule_set` 和
+`tag`、`type`、`format`、`url`；不要写 `download_detour` 或 `http_client`，生成时按
+target 填。`generate` 用 `--target` 选 `1.12.0`、`1.14.0` 或 `1.16.0`，省略等于
+`1.12.0`。`server` 不用 `--target`。`rules` 是 geosite/geoip 路由，每项只有 `rule_set` 和
 `outbound`。模板里的同类规则会丢掉，这些规则再整段接在模板规则后面。
 
 `generate` 把 JSON 打到 stdout。`server`
 启动时拉一次订阅，按路径返回对应 profile，例如 `/tproxy`。对不上的路径返回 404。
+每个请求按 Nginx 访问日志写一行到 stderr：`IP method path header status`。
 
 | 参数            | 说明                                                 |
 | --------------- | ---------------------------------------------------- |
 | `-c, --config`  | profile 文件，默认是 `main.ts` 旁边的 `profile.yaml` |
 | `-n, --profile` | `generate` 的 profile 名。文件里只有一个时可省略。`server` 不用 |
+| `-t, --target`  | `generate` 的 sing-box 版本：`1.12.0`、`1.14.0`、`1.16.0`。省略等于 `1.12.0`。`server` 不用 |
 | `-p, --port`    | `server` 监听端口，默认 3000                         |
 | `-l, --listen`  | `server` 监听地址，默认 `0.0.0.0`                    |
 
