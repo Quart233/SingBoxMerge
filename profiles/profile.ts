@@ -38,12 +38,19 @@ export interface RuleSetConfig {
   url: string;
 }
 
+// geosite/geoip 路由。只匹配 rule_set，动作是 outbound 名。
+export interface RuleSetRoute {
+  rule_set: string[];
+  outbound: string;
+}
+
 interface ProfileConfig {
   template: string;
   policies?: PolicyConfig[];
   providers: Promise<Provider>[];
   outbounds?: EndpointConfig[];
   rule_set?: RuleSetConfig[];
+  rules?: RuleSetRoute[];
   dnsHijack?: boolean;
 }
 
@@ -74,6 +81,7 @@ export class Profile {
     ruleSets: RuleSetConfig[],
     dnsHijack: boolean,
     outbounds: EndpointConfig[],
+    rules: RuleSetRoute[],
   ) {
     this.template = Profile.templateWithoutOutbounds(template);
     this.policies = policies.map((config) => new Policy(config));
@@ -81,10 +89,17 @@ export class Profile {
     this.providers = providers;
     this.ruleSets = ruleSets;
     this.dnsHijack = dnsHijack;
-    this.rules = withLogicalActions(
-      template.route.rules ?? [],
-      dnsHijack,
-    );
+    // 模板的 rule_set 路由不采用。profile 的规则接在剩下的模板规则后面。
+    this.rules = [
+      ...withLogicalActions(
+        withoutRuleSetRoutes(template.route.rules ?? []),
+        dnsHijack,
+      ),
+      ...rules.map((rule): Rule => ({
+        rule_set: rule.rule_set,
+        outbound: rule.outbound,
+      })),
+    ];
     this.validateRules();
   }
 
@@ -95,6 +110,7 @@ export class Profile {
     ruleSets: RuleSetConfig[] = [],
     dnsHijack = false,
     outbounds: EndpointConfig[] = [],
+    rules: RuleSetRoute[] = [],
   ) {
     if (!template?.route) {
       throw new Error("Invalid template: missing route");
@@ -107,6 +123,7 @@ export class Profile {
       ruleSets,
       dnsHijack,
       outbounds,
+      rules,
     );
   }
 
@@ -137,6 +154,7 @@ export class Profile {
       config.rule_set ?? [],
       config.dnsHijack ?? false,
       config.outbounds ?? [],
+      config.rules ?? [],
     );
   }
 
@@ -364,7 +382,7 @@ export class Profile {
     }
 
     const finalOutbounds = [...profileOutbounds, ...extras];
-    // 模板的 final / rule_set 不采用：final 固定为默认出口，rule_set 来自 profile。
+    // 模板的 final / rule_set 不采用：final 固定为默认出口，rule_set 来自配置文件顶层。
     const route = {
       ...this.template.route,
       rules: this.rules,
@@ -374,6 +392,7 @@ export class Profile {
         download_detour: defaultOutboundTag,
       })),
     };
+    this.validateRuleSetRefs();
     this.validateOutboundGraph(finalOutbounds, route);
 
     const { outbounds: _templateOutbounds, ...template } = this
@@ -385,6 +404,19 @@ export class Profile {
       route,
     };
     return this.cachedConfig;
+  }
+
+  // 路由里的 rule_set 名必须是 profile 要下载的那些。DNS 规则不在这里。
+  private validateRuleSetRefs(): void {
+    const tags = new Set(this.ruleSets.map((ruleSet) => ruleSet.tag));
+    this.rules.forEach((rule, index) => {
+      ruleSetNames(rule.rule_set).forEach((name) => {
+        if (tags.has(name)) return;
+        throw new Error(
+          `Dangling rule_set reference: rule #${index} missing rule_set "${name}"`,
+        );
+      });
+    });
   }
 
   // dns-hijack 关闭时，proxyDns 和引用它的 DNS 规则一起去掉。
@@ -414,6 +446,16 @@ export class Profile {
   public resetCache(): void {
     this.cachedConfig = null;
   }
+}
+
+function withoutRuleSetRoutes(rules: Rule[]): Rule[] {
+  return rules.filter((rule) => rule.rule_set == null);
+}
+
+function ruleSetNames(value: unknown): string[] {
+  if (typeof value === "string") return [value];
+  if (!Array.isArray(value)) return [];
+  return value.filter((name): name is string => typeof name === "string");
 }
 
 function logicalActions(dnsHijack: boolean): Rule[] {

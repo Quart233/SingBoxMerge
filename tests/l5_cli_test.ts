@@ -27,15 +27,15 @@ async function withFixtures() {
   await Deno.writeTextFile(
     config,
     stringify({
+      providers: {
+        src: {
+          prefix: "Region",
+          type: "json",
+          upstream: subscription,
+        },
+      },
       lab: {
         template,
-        providers: {
-          src: {
-            prefix: "Region",
-            type: "json",
-            upstream: subscription,
-          },
-        },
       },
     }),
   );

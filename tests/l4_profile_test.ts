@@ -203,6 +203,93 @@ Deno.test("L4 validateOutboundGraph: dangling group member throws", async () => 
   );
 });
 
+Deno.test("L4 generateConfig drops template rule_set routes and appends profile rules", async () => {
+  const template = sampleTemplate();
+  const source = {
+    ...template,
+    dns: {
+      ...template.dns,
+      rules: [{ rule_set: "geosite-cn", server: "localDns" }],
+    },
+    route: {
+      ...template.route,
+      rules: [
+        { action: "sniff" },
+        { rule_set: ["geosite-youtube"], outbound: "Old" },
+        { ip_cidr: ["127.0.0.1"], outbound: "direct" },
+        { domain_suffix: ["youtube.com"], outbound: "Youtube" },
+      ],
+    },
+  };
+  const rules = [
+    { rule_set: ["geoip-cn"], outbound: "direct" },
+    { rule_set: ["geosite-cn", "geosite-apple"], outbound: "Cn" },
+  ];
+  const { value: profile } = await withWarnCapture(() =>
+    Profile.fromResolved(source, policies, [], [
+      {
+        tag: "geoip-cn",
+        type: "remote",
+        format: "binary",
+        url: "https://example/geoip-cn.srs",
+      },
+      {
+        tag: "geosite-cn",
+        type: "remote",
+        format: "binary",
+        url: "https://example/geosite-cn.srs",
+      },
+      {
+        tag: "geosite-apple",
+        type: "remote",
+        format: "binary",
+        url: "https://example/apple.srs",
+      },
+    ], true, [], rules)
+  );
+  const config = profile.generateConfig();
+  const tags = (config.outbounds as Array<{ tag: string }>).map((outbound) =>
+    outbound.tag
+  );
+
+  assertEquals(config.route.rules, [
+    { action: "sniff" },
+    {
+      type: "logical",
+      mode: "or",
+      rules: [{ port: 53 }, { protocol: "dns" }],
+      action: "hijack-dns",
+    },
+    { ip_cidr: ["127.0.0.1"], outbound: "direct" },
+    { domain_suffix: ["youtube.com"], outbound: "Youtube" },
+    ...rules,
+  ]);
+  assertEquals(config.dns, source.dns);
+  assertEquals(tags.includes("Old"), false);
+  assertEquals(tags.includes("Cn"), true);
+  assertEquals(tags.includes("Youtube"), true);
+  assertEquals(source.route.rules[1]?.outbound, "Old");
+});
+
+Deno.test("L4 generateConfig: dangling profile rule_set throws", async () => {
+  const { value: profile } = await withWarnCapture(() =>
+    Profile.fromResolved(
+      sampleTemplate(),
+      policies,
+      [],
+      [],
+      false,
+      [],
+      [{ rule_set: ["geosite-missing"], outbound: "Missing" }],
+    )
+  );
+  assertThrows(
+    () => profile.generateConfig(),
+    Error,
+    'rule #3 missing rule_set "geosite-missing"',
+  );
+});
+
 Deno.test("L4 generateConfig overwrites template final and rule_set", async () => {
   const template = sampleTemplate();
   const source = {

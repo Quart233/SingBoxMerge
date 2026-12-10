@@ -12,19 +12,31 @@ Deno.test("L4 parseProfile: strategies, types, and profile outbounds", async () 
   const text = await Deno.readTextFile(
     new URL("../profile.yaml", import.meta.url),
   );
-  const spec = parseProfile(text);
+  const spec = parseProfile(text, "tproxy");
 
   assertEquals(spec.name, "tproxy");
   assertEquals(spec.template, "tproxy.json");
   assertEquals(spec.dnsHijack, true);
   assertEquals(spec.outbounds[0]?.tag, "localhost");
-  assertEquals(spec.rule_set.length, 13);
+  assertEquals(spec.rule_set.length, 14);
+  assertEquals(
+    spec.rule_set.some((ruleSet) => ruleSet.tag === "geosite-geolocation-!cn"),
+    true,
+  );
   assertEquals(spec.rule_set[0]?.tag, "geosite-bybit");
   assertEquals(spec.rule_set.at(-1)?.tag, "geoip-cn");
   assertEquals(
     spec.rule_set.every((ruleSet) => !("download_detour" in ruleSet)),
     true,
   );
+  assertEquals(spec.rules[0], {
+    rule_set: ["geoip-cn"],
+    outbound: "direct",
+  });
+  assertEquals(spec.rules.at(-1), {
+    rule_set: ["geosite-bybit"],
+    outbound: "Bybit",
+  });
   assertEquals(
     spec.providers.map((provider) => provider.name),
     ["daniu", "facmeta"],
@@ -40,9 +52,35 @@ Deno.test("L4 parseProfile: strategies, types, and profile outbounds", async () 
   assertEquals(
     spec.providers.map((provider) => provider.upstream.href),
     [
-      "file:///home/[username]/subscriptions/example.base64",
-      "file:///home/[username]/subscriptions/example.base64",
+      "file:///home/lin/subscriptions/daniu.txt",
+      "file:///home/lin/subscriptions/facmeta.txt",
     ],
+  );
+
+  const socks5 = parseProfile(text, "socks5");
+  assertEquals(socks5.template, "socks5.json");
+  assertEquals(socks5.dnsHijack, false);
+  assertEquals(socks5.outbounds[0]?.tag, "localhost");
+  assertEquals(socks5.rules[0], {
+    rule_set: ["geosite-cn", "geosite-apple"],
+    outbound: "DoH",
+  });
+  assertEquals(
+    socks5.rules.some((rule) => rule.rule_set.includes("geoip-cn")),
+    false,
+  );
+
+  const mobile = parseProfile(text, "mobile");
+  assertEquals(mobile.template, "mobile.json");
+  assertEquals(mobile.dnsHijack, true);
+  assertEquals(mobile.rules[0]?.outbound, "Spotify");
+  assertEquals(
+    mobile.rules.some((rule) => rule.outbound === "direct"),
+    false,
+  );
+  assertEquals(
+    mobile.rule_set.some((ruleSet) => ruleSet.tag === "geosite-cn"),
+    true,
   );
 });
 
@@ -50,13 +88,13 @@ Deno.test("L4 parseProfile: unknown strategy and missing name", () => {
   assertThrows(
     () =>
       parseProfile(`
+providers:
+  src:
+    prefix: Prefix
+    type: json
+    upstream: file:///tmp/nodes.json
 lab:
   template: tproxy.json
-  providers:
-    src:
-      prefix: Prefix
-      type: json
-      upstream: file:///tmp/nodes.json
 `),
     Error,
     "Unknown provider prefix: Prefix",
@@ -75,11 +113,11 @@ two:
   assertThrows(
     () =>
       parseProfile(`
+outbounds:
+  - type: selector
+    tag: proxy
 lab:
   template: tproxy.json
-  outbounds:
-    - type: selector
-      tag: proxy
 `),
     Error,
     "unknown type selector",
@@ -87,13 +125,13 @@ lab:
   assertThrows(
     () =>
       parseProfile(`
+providers:
+  src:
+    prefix: Region
+    type: json
+    upstream: /tmp/nodes.json
 lab:
   template: tproxy.json
-  providers:
-    src:
-      prefix: Region
-      type: json
-      upstream: /tmp/nodes.json
 `),
     Error,
     "upstream is not a URL",
@@ -101,10 +139,10 @@ lab:
   assertThrows(
     () =>
       parseProfile(`
+rule_set:
+  - type: remote
 lab:
   template: tproxy.json
-  rule_set:
-    - type: remote
 `),
     Error,
     "missing tag",
@@ -118,6 +156,44 @@ lab:
 `),
     Error,
     "Invalid dns-hijack: expected a boolean",
+  );
+  assertThrows(
+    () =>
+      parseProfile(`
+lab:
+  template: tproxy.json
+  rules:
+    - rule_set: geosite-cn
+      domain_suffix: [example.com]
+      outbound: direct
+`),
+    Error,
+    "only rule_set and outbound are allowed",
+  );
+  assertThrows(
+    () =>
+      parseProfile(`
+lab:
+  template: tproxy.json
+  rules:
+    - outbound: direct
+`),
+    Error,
+    "missing rule_set",
+  );
+  assertThrows(
+    () =>
+      parseProfile(`
+lab:
+  template: tproxy.json
+  providers:
+    src:
+      prefix: Region
+      type: json
+      upstream: file:///tmp/nodes.json
+`),
+    Error,
+    "outbounds, rule_set, and providers are file-level",
   );
 });
 
@@ -135,29 +211,33 @@ Deno.test("L4 loadProfile: assembles providers by strategy and type", async () =
   await Deno.writeTextFile(
     config,
     stringify({
+      rule_set: [{
+        tag: "geosite-cn",
+        type: "remote",
+        format: "binary",
+        url: "https://example/cn.srs",
+        download_detour: "proxy",
+      }],
+      providers: {
+        daniu: {
+          prefix: "RegExp",
+          type: "base64",
+          upstream: pathToFileURL(subscription).href,
+        },
+        facmeta: {
+          prefix: "Region",
+          type: "json",
+          upstream: nodes,
+        },
+      },
+      outbounds: [{ tag: "Localhost", type: "vmess", server: "127.0.0.1" }],
       lab: {
         template,
         "dns-hijack": false,
-        outbounds: [{ tag: "Localhost", type: "vmess", server: "127.0.0.1" }],
-        rule_set: [{
-          tag: "geosite-cn",
-          type: "remote",
-          format: "binary",
-          url: "https://example/cn.srs",
-          download_detour: "proxy",
+        rules: [{
+          rule_set: "geosite-cn",
+          outbound: "Cn",
         }],
-        providers: {
-          daniu: {
-            prefix: "RegExp",
-            type: "base64",
-            upstream: pathToFileURL(subscription).href,
-          },
-          facmeta: {
-            prefix: "Region",
-            type: "json",
-            upstream: nodes,
-          },
-        },
       },
     }),
   );
@@ -174,6 +254,11 @@ Deno.test("L4 loadProfile: assembles providers by strategy and type", async () =
     url: "https://example/cn.srs",
     download_detour: "default",
   }]);
+  assertEquals(generated.route.rules.at(-1), {
+    rule_set: ["geosite-cn"],
+    outbound: "Cn",
+  });
+  assertEquals(tags.includes("Cn"), true);
 
   assertEquals(tags.includes("Localhost"), true);
   assertEquals(tags.includes("direct"), true);

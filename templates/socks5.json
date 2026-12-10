@@ -60,13 +60,7 @@
       { "ip_cidr": ["127.0.0.1"], "outbound": "direct" },
       { "domain_suffix": ["coinglass.com", "velo.xyz"], "outbound": "DoH" },
       { "domain_suffix": ["nixos.org", "deno.com"], "outbound": "DoH" },
-      { "domain_suffix": ["pagead2.googlesyndication.com"], "outbound": "block" },
-      { "rule_set": ["geosite-cn", "geosite-apple"], "outbound": "DoH" },
-      { "rule_set": ["geosite-spotify"], "outbound": "Spotify" },
-      { "rule_set": [ "geosite-youtube" ], "outbound": "Youtube" },
-      { "rule_set": [ "geoip-telegram", "geosite-telegram" ], "outbound": "Telegram" },
-      { "rule_set": [ "geoip-twitter", "geosite-twitter" ], "outbound": "Twitter" },
-      { "rule_set": [ "geosite-bybit" ], "outbound": "Bybit" }
+      { "domain_suffix": ["pagead2.googlesyndication.com"], "outbound": "block" }
     ]
   }
 }

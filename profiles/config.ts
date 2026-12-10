@@ -8,7 +8,11 @@ import {
   EndpointType,
   outboundTag,
 } from "../outbounds/mod.ts";
-import { Profile, type RuleSetConfig } from "./profile.ts";
+import {
+  Profile,
+  type RuleSetConfig,
+  type RuleSetRoute,
+} from "./profile.ts";
 import {
   assembleProvider,
   type ProviderSpec,
@@ -22,11 +26,17 @@ export interface ProfileSpec {
   template: string;
   outbounds: EndpointConfig[];
   rule_set: RuleSetConfig[];
+  rules: RuleSetRoute[];
   dnsHijack: boolean;
   providers: ProviderSpec[];
 }
 
 const templatesUrl = new URL("../templates/", import.meta.url);
+const sharedKeys = new Set(["providers", "rule_set", "outbounds"]);
+
+function profileNames(document: Record<string, unknown>): string[] {
+  return Object.keys(document).filter((key) => !sharedKeys.has(key));
+}
 
 function asStrategy(value: string): Strategy {
   switch (value) {
@@ -119,6 +129,45 @@ function asRuleSets(raw: unknown): RuleSetConfig[] {
   });
 }
 
+function asRuleSetNames(value: unknown, index: number): string[] {
+  const names = typeof value === "string" ? [value] : value;
+  if (!Array.isArray(names) || names.length === 0) {
+    throw new Error(`Invalid rule at index ${index}: missing rule_set`);
+  }
+  return names.map((name) => {
+    if (typeof name !== "string" || name === "") {
+      throw new Error(`Invalid rule at index ${index}: missing rule_set`);
+    }
+    return name;
+  });
+}
+
+function asRules(raw: unknown): RuleSetRoute[] {
+  if (raw == null) return [];
+  if (!Array.isArray(raw)) {
+    throw new Error("Invalid rules: expected an array");
+  }
+  return raw.map((item, index) => {
+    const record = asRecord(item, `Invalid rule at index ${index}`);
+    const extra = Object.keys(record).filter((key) =>
+      key !== "rule_set" && key !== "outbound"
+    );
+    if (extra.length > 0) {
+      throw new Error(
+        `Invalid rule at index ${index}: only rule_set and outbound are allowed`,
+      );
+    }
+    const outbound = record.outbound;
+    if (typeof outbound !== "string" || outbound === "") {
+      throw new Error(`Invalid rule at index ${index}: missing outbound`);
+    }
+    return {
+      rule_set: asRuleSetNames(record.rule_set, index),
+      outbound,
+    };
+  });
+}
+
 function asDnsHijack(value: unknown): boolean {
   if (value == null) return false;
   if (typeof value !== "boolean") {
@@ -156,7 +205,7 @@ export function parseProfile(text: string, name?: string): ProfileSpec {
     parsed,
     "Invalid profile file: expected a map of profiles",
   );
-  const names = Object.keys(document);
+  const names = profileNames(document);
   if (names.length === 0) {
     throw new Error("Profile file has no profiles");
   }
@@ -164,20 +213,29 @@ export function parseProfile(text: string, name?: string): ProfileSpec {
   if (!selected) {
     throw new Error(`Multiple profiles, pass --profile: ${names.join(", ")}`);
   }
-  if (!(selected in document)) {
+  if (!names.includes(selected)) {
     throw new Error(`Unknown profile: ${selected}`);
   }
   const profile = asRecord(document[selected], `Invalid profile: ${selected}`);
+  if (
+    "rule_set" in profile || "providers" in profile ||
+    "outbounds" in profile
+  ) {
+    throw new Error(
+      `Invalid profile ${selected}: outbounds, rule_set, and providers are file-level`,
+    );
+  }
   if (typeof profile.template !== "string" || profile.template === "") {
     throw new Error(`Invalid profile ${selected}: missing template`);
   }
   return {
     name: selected,
     template: profile.template,
-    outbounds: asOutbounds(profile.outbounds),
-    rule_set: asRuleSets(profile.rule_set),
+    outbounds: asOutbounds(document.outbounds),
+    rule_set: asRuleSets(document.rule_set),
+    rules: asRules(profile.rules),
     dnsHijack: asDnsHijack(profile["dns-hijack"]),
-    providers: asProviders(profile.providers),
+    providers: asProviders(document.providers),
   };
 }
 
@@ -205,6 +263,7 @@ export async function loadProfile(
     template: resolveTemplate(spec.template, configUrl),
     outbounds: spec.outbounds,
     rule_set: spec.rule_set,
+    rules: spec.rules,
     dnsHijack: spec.dnsHijack,
     providers: spec.providers.map(assembleProvider),
   });

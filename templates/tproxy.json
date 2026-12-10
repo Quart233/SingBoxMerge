@@ -85,12 +85,6 @@
         "action": "sniff"
       },
       {
-        "rule_set": [
-          "geoip-cn"
-        ],
-        "outbound": "direct"
-      },
-      {
         "ip_cidr": [
           "127.0.0.1"
         ],
@@ -115,45 +109,6 @@
           "pagead2.googlesyndication.com"
         ],
         "outbound": "block"
-      },
-      {
-        "rule_set": [
-          "geosite-cn",
-          "geosite-apple"
-        ],
-        "outbound": "direct"
-      },
-      {
-        "rule_set": [
-          "geosite-spotify"
-        ],
-        "outbound": "Spotify"
-      },
-      {
-        "rule_set": [
-          "geosite-youtube"
-        ],
-        "outbound": "Youtube"
-      },
-      {
-        "rule_set": [
-          "geoip-telegram",
-          "geosite-telegram"
-        ],
-        "outbound": "Telegram"
-      },
-      {
-        "rule_set": [
-          "geoip-twitter",
-          "geosite-twitter"
-        ],
-        "outbound": "Twitter"
-      },
-      {
-        "rule_set": [
-          "geosite-bybit"
-        ],
-        "outbound": "Bybit"
       }
     ]
   }
