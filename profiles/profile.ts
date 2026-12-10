@@ -352,7 +352,9 @@ export class Profile {
       new Set(countryGroups.map((group) => group.config.tag)),
     );
     const countryTags = countryGroups.map((group) => group.config.tag);
-    // 顶层端点先进入 default，再接地区组。规则策略组仍只有地区组。
+    // 顶层端点先进入 default，再接地区组。
+    // rule_set 组首选 default，再接地区组。default 不含这些组。
+    // 地区组不能带 default，否则 default → 地区组 → default。
     const defaultPolicy = this.generateDefaultPolicy(
       uniqueTags([
         ...this.endpoints.map((endpoint) => endpoint.config.tag),
@@ -366,7 +368,10 @@ export class Profile {
 
     const generated = [
       defaultPolicy,
-      ...this.generateRulePolicies(countryTags, reserved),
+      ...this.generateRulePolicies(
+        uniqueTags([defaultOutboundTag, ...countryTags]),
+        reserved,
+      ),
       ...countryGroups,
       ...urltests,
     ].filter((policy): policy is Policy => policy !== undefined);
@@ -455,7 +460,8 @@ export class Profile {
   }
 }
 
-// 同一地区的多个订阅源并成一个组。成员是改写后的节点 tag。
+// 同一地区的多个订阅源并成一个组。成员只是改写后的节点 tag。
+// 不加 default：default 的成员已经是这些地区组。
 function mergeRegionGroups(groups: Policy[]): Policy[] {
   const merged = groups.reduce((acc, group) => {
     const tag = group.config.tag;

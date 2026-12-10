@@ -92,7 +92,7 @@ Deno.test("L4 generateConfig: outbound order, policy skip, template kept", async
     type: PolicyType.Selector,
     outbounds: ["Japan", "misc"],
   });
-  assertEquals(byTag.Youtube.outbounds, ["Japan", "misc"]);
+  assertEquals(byTag.Youtube.outbounds, ["default", "Japan", "misc"]);
   assertEquals(byTag.src, {
     tag: "src",
     type: PolicyType.URLTest,
@@ -137,7 +137,7 @@ Deno.test("L4 generateConfig keeps profile endpoints and does not duplicate tags
   );
   assertEquals(
     outbounds.find((outbound) => outbound.tag === "Youtube")?.outbounds,
-    ["Japan", "misc"],
+    ["default", "Japan", "misc"],
   );
   assertEquals(
     outbounds.filter((outbound) => outbound.tag === "default").length,
@@ -192,7 +192,7 @@ Deno.test("L4 generateConfig puts profile endpoints first in default", async () 
     "Japan",
     "misc",
   ]);
-  assertEquals(byTag.Youtube.outbounds, ["Japan", "misc"]);
+  assertEquals(byTag.Youtube.outbounds, ["default", "Japan", "misc"]);
   assertEquals(
     outbounds.filter((outbound) => outbound.tag === "Japan").length,
     1,
@@ -222,8 +222,10 @@ Deno.test("L4 generateConfig merges providers into fixed region groups", async (
 
   assertEquals(byTag.Japan.outbounds, ["daniu | tokyo", "facmeta | osaka"]);
   assertEquals(byTag.misc.outbounds, ["daniu misc-node", "facmeta plain"]);
-  assertEquals(byTag.Youtube.outbounds, ["Japan", "misc"]);
+  assertEquals(byTag.Youtube.outbounds, ["default", "Japan", "misc"]);
   assertEquals(byTag.default.outbounds, ["Japan", "misc"]);
+  assertEquals(byTag.Japan.outbounds.includes("default"), false);
+  assertEquals(byTag.misc.outbounds.includes("default"), false);
   assertEquals(byTag.daniu.outbounds, ["daniu | tokyo", "daniu misc-node"]);
   assertEquals(byTag.facmeta.outbounds, [
     "facmeta | osaka",
