@@ -64,7 +64,6 @@ export function sampleTemplate() {
     inbounds: [{ tag: "mixed-in", type: "mixed" }] as Array<
       Record<string, unknown>
     >,
-    outbounds: [] as Array<Record<string, unknown>>,
     route: {
       final: "proxy",
       rules: [

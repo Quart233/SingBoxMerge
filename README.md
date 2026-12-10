@@ -25,22 +25,22 @@ JSON 订阅里的节点已经是端点，原样保留，不再按协议重写。
   收窄的才变成端点，其余丢掉。这是边界上的部分函数，不是「所有输入都是端点」。
 - `Provider`：手里的端点按 `prefix()` 收成策略，成员是这些端点的 tag。`name` 和
   `prefix` 的参数仍是字符串。
-- `Profile`：把模板、种子策略和 Provider 的产物并到一张图里。模板出站和规则里的
+- `Profile`：把模板、种子策略、profile 端点和 Provider 的产物并到一张图里。规则里的
   outbound 名没有收成这两种语义。重复
   tag、悬空引用、环在生成时排除，不是类型上的全称。
 
-模板是还在边界外的反例。
+模板不提供出站。规则里的 outbound 名仍是边界外的字符串。
 
 ## 合并规则
 
-1. 模板里已有的出站按 tag 保留，不整段覆盖，也不改模板对象。
+1. profile 里的端点按 tag 保留。模板不读 `outbounds`，也不改模板对象。
 2. 缺少的 `direct`、`block` 从种子策略补上。
 3. 规则里点到、且还不存在的 outbound 名，生成
    `selector`。成员是订阅源按地区分出的组。
 4. 每个订阅源再生成一个同名 `urltest`，成员是该源的端点 tag。
 5. 同名 tag 不重复追加。
 6. 生成名为 `default` 的 `selector`，成员是地区组。`route.final`
-   覆盖成这个 tag。模板里已有同名出站则不再生成。
+   覆盖成这个 tag。profile 或种子策略里已有同名出站则不再生成。
 7. `route.rule_set` 来自 profile，不读模板。每条的 `download_detour` 写成
    `default`。
 8. logical 路由动作不读模板，模板里的 `type: logical` 规则丢掉。`dns-hijack`
@@ -64,7 +64,7 @@ deno run --allow-read --allow-net main.ts server -p 3000 -l 127.0.0.1
 是模板；不带路径的文件名从 `templates/` 找。`dns-hijack` 是布尔，省略等于
 `false`。`providers` 的键是订阅名。`prefix` 指定分组策略：`Region` 用国名，
 `RegExp` 用国旗。`type` 是 `base64` 或 `json`，`upstream` 是订阅 URL。
-`outbounds` 按 sing-box JSON 原样追加到模板出站。`rule_set` 每项要有 `tag`、
+`outbounds` 是端点 JSON，按 tag 写进生成结果，不从模板读。`rule_set` 每项要有 `tag`、
 `type`、`format`、`url`；不要写 `download_detour`，生成时会填成 `default`。
 
 `generate` 把 JSON 打到 stdout。`server`

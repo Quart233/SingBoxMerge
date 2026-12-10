@@ -77,7 +77,6 @@
       "listen_port": 2081
     }
   ],
-  "outbounds": [],
   "route": {
     "default_domain_resolver": "localDns",
     "auto_detect_interface": true,

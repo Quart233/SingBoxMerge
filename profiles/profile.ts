@@ -1,4 +1,5 @@
 import {
+  Endpoint,
   type EndpointConfig,
   type OutboundTag,
   outboundTag,
@@ -53,7 +54,6 @@ type OutboundConfig = EndpointConfig | PolicyConfig | {
 
 interface Template {
   route: { rules: Rule[]; [key: string]: unknown };
-  outbounds?: OutboundConfig[];
   [key: string]: unknown;
 }
 
@@ -61,6 +61,7 @@ export class Profile {
   private template: Template;
   private rules: Rule[];
   private policies: Policy[];
+  private endpoints: Endpoint[];
   private providers: Provider[];
   private ruleSets: RuleSetConfig[];
   private dnsHijack: boolean;
@@ -72,9 +73,11 @@ export class Profile {
     providers: Provider[],
     ruleSets: RuleSetConfig[],
     dnsHijack: boolean,
+    outbounds: EndpointConfig[],
   ) {
-    this.template = template;
+    this.template = Profile.templateWithoutOutbounds(template);
     this.policies = policies.map((config) => new Policy(config));
+    this.endpoints = outbounds.map((config) => new Endpoint(config));
     this.providers = providers;
     this.ruleSets = ruleSets;
     this.dnsHijack = dnsHijack;
@@ -91,21 +94,41 @@ export class Profile {
     providers: Provider[],
     ruleSets: RuleSetConfig[] = [],
     dnsHijack = false,
+    outbounds: EndpointConfig[] = [],
   ) {
     if (!template?.route) {
       throw new Error("Invalid template: missing route");
     }
 
-    return new Profile(template, policies, providers, ruleSets, dnsHijack);
+    return new Profile(
+      template,
+      policies,
+      providers,
+      ruleSets,
+      dnsHijack,
+      outbounds,
+    );
+  }
+
+  // 出站只从 profile 进。模板里的 outbounds 不保留；空数组可以省略。
+  private static templateWithoutOutbounds(template: Template): Template {
+    const parsed = template as Template & { outbounds?: unknown };
+    if (parsed.outbounds == null) return template;
+    if (!Array.isArray(parsed.outbounds)) {
+      throw new Error("Invalid template: outbounds must be an array");
+    }
+    if (parsed.outbounds.length > 0) {
+      throw new Error(
+        "Template outbounds are not used; configure them in profile outbounds",
+      );
+    }
+    const { outbounds: _empty, ...rest } = parsed;
+    return rest;
   }
 
   static async create(config: ProfileConfig) {
     const fileContent = await loadData(config.template);
     const template = JSON.parse(fileContent) as Template;
-    const extra = config.outbounds ?? [];
-    if (extra.length > 0) {
-      template.outbounds = [...(template.outbounds ?? []), ...extra];
-    }
     const providers = await Promise.all(config.providers);
     return Profile.fromResolved(
       template,
@@ -113,6 +136,7 @@ export class Profile {
       providers,
       config.rule_set ?? [],
       config.dnsHijack ?? false,
+      config.outbounds ?? [],
     );
   }
 
@@ -124,20 +148,12 @@ export class Profile {
     });
   }
 
-  private templateTags(): Set<string> {
-    return new Set(
-      (this.template.outbounds ?? []).flatMap((outbound) =>
-        outbound?.tag ? [outbound.tag] : []
-      ),
-    );
-  }
-
   // 这些名字已经有对应的出站，后面不再生成同名策略。
-  // 来源是模板里已有的出站、种子策略，以及调用方传入的地区组。
+  // 来源是 profile 端点、种子策略，以及调用方传入的地区组。
   // 写入时要不要丢掉同名项，另外看 `taken`。
   private reservedTags(extra: Set<OutboundTag>): Set<OutboundTag> {
     return new Set([
-      ...[...this.templateTags()].map(outboundTag),
+      ...this.endpoints.map((endpoint) => endpoint.config.tag),
       ...this.policies.map((policy) => policy.config.tag),
       ...extra,
     ]);
@@ -302,13 +318,15 @@ export class Profile {
     for (const tag of tags) visit(tag, []);
   }
 
-  // Template outbounds stay. Missing policies and subscription endpoints are appended by tag.
+  // Profile endpoints stay. Missing policies and subscription endpoints are appended by tag.
   generateConfig() {
     if (this.cachedConfig) {
       return this.cachedConfig;
     }
 
-    const templateOutbounds = this.template.outbounds ?? [];
+    const profileOutbounds = this.endpoints.map((endpoint) =>
+      endpoint.toConfig()
+    );
     const countryGroups = this.providers.flatMap((provider) =>
       provider.groups()
     );
@@ -328,7 +346,9 @@ export class Profile {
       ...urltests,
     ].filter((policy): policy is Policy => policy !== undefined);
 
-    const taken = this.templateTags();
+    const taken = new Set<string>(
+      this.endpoints.map((endpoint) => endpoint.config.tag),
+    );
     const extras: OutboundConfig[] = [];
     for (const policy of [...this.policies, ...generated]) {
       if (taken.has(policy.config.tag)) continue;
@@ -343,7 +363,7 @@ export class Profile {
       extras.push(endpoint.toConfig());
     }
 
-    const finalOutbounds = [...templateOutbounds, ...extras];
+    const finalOutbounds = [...profileOutbounds, ...extras];
     // 模板的 final / rule_set 不采用：final 固定为默认出口，rule_set 来自 profile。
     const route = {
       ...this.template.route,
@@ -356,8 +376,10 @@ export class Profile {
     };
     this.validateOutboundGraph(finalOutbounds, route);
 
+    const { outbounds: _templateOutbounds, ...template } = this
+      .template as Template & { outbounds?: unknown };
     this.cachedConfig = {
-      ...this.template,
+      ...template,
       dns: this.dnsConfig(),
       outbounds: finalOutbounds,
       route,

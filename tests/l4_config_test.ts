@@ -8,7 +8,7 @@ import { loadProfile, parseProfile } from "../profiles/config.ts";
 import { Strategy, UpstreamType } from "../providers/mod.ts";
 import { sampleNodes, sampleTemplate, writeJsonFixture } from "./helpers.ts";
 
-Deno.test("L4 parseProfile: strategies, types, and template outbounds", async () => {
+Deno.test("L4 parseProfile: strategies, types, and profile outbounds", async () => {
   const text = await Deno.readTextFile(
     new URL("../profile.yaml", import.meta.url),
   );

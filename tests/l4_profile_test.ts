@@ -105,26 +105,22 @@ Deno.test("L4 generateConfig: outbound order, policy skip, template kept", async
   assertEquals(config.route.rules, template.route.rules);
 });
 
-Deno.test("L4 generateConfig keeps template outbounds and does not duplicate tags", async () => {
+Deno.test("L4 generateConfig keeps profile endpoints and does not duplicate tags", async () => {
   const provider = new StubProvider("src", [
     leaf("Japan | tokyo"),
     leaf("misc-node"),
   ]);
   const template = sampleTemplate();
-  template.outbounds = [
-    { type: "direct", tag: "direct", domain_resolver: "localDns" },
-    { type: "selector", tag: "default", outbounds: ["direct"] },
-    {
-      type: "vless",
-      tag: "Japan | tokyo",
-      server: "9.9.9.9",
-      server_port: 443,
-      uuid: "keep",
-    },
-  ];
+  const kept = {
+    type: EndpointType.Vless,
+    tag: outboundTag("Japan | tokyo"),
+    server: "9.9.9.9",
+    server_port: 443,
+    uuid: "keep",
+  };
 
   const { value: profile } = await withWarnCapture(() =>
-    Profile.fromResolved(template, policies, [provider])
+    Profile.fromResolved(template, policies, [provider], [], false, [kept])
   );
   const config = profile.generateConfig();
   const outbounds = config.outbounds as unknown as Array<
@@ -132,9 +128,8 @@ Deno.test("L4 generateConfig keeps template outbounds and does not duplicate tag
   >;
 
   assertEquals(config === template, false);
-  assertEquals(template.outbounds.length, 3);
-  assertEquals(outbounds[0], template.outbounds[0]);
-  assertEquals(outbounds[1].outbounds, ["direct"]);
+  assertEquals(template, sampleTemplate());
+  assertEquals(outbounds[0], kept);
   assertEquals(config.route.final, "default");
   assertEquals(
     outbounds.filter((outbound) => outbound.tag === "default").length,
@@ -146,7 +141,7 @@ Deno.test("L4 generateConfig keeps template outbounds and does not duplicate tag
   );
   assertEquals(
     outbounds.filter((outbound) => outbound.tag === "Japan | tokyo"),
-    [template.outbounds[2]],
+    [kept],
   );
   assertEquals(outbounds.some((outbound) => outbound.tag === "block"), true);
   assertEquals(outbounds.some((outbound) => outbound.tag === "Youtube"), true);
@@ -156,14 +151,32 @@ Deno.test("L4 generateConfig keeps template outbounds and does not duplicate tag
   );
 });
 
-Deno.test("L4 validateOutboundGraph: duplicate template tag throws", async () => {
-  const template = sampleTemplate();
-  template.outbounds = [
-    { type: "direct", tag: "direct" },
-    { type: "block", tag: "direct" },
-  ];
+Deno.test("L4 fromResolved rejects template outbounds", () => {
+  const template = {
+    ...sampleTemplate(),
+    outbounds: [{ type: "direct", tag: "direct" }],
+  };
+  assertThrows(
+    () => Profile.fromResolved(template, policies, []),
+    Error,
+    "Template outbounds are not used",
+  );
+});
+
+Deno.test("L4 validateOutboundGraph: duplicate profile tag throws", async () => {
   const { value: profile } = await withWarnCapture(() =>
-    Profile.fromResolved(template, policies, [])
+    Profile.fromResolved(sampleTemplate(), policies, [], [], false, [
+      {
+        type: EndpointType.Vmess,
+        tag: outboundTag("direct"),
+        server: "1.1.1.1",
+      },
+      {
+        type: EndpointType.Vmess,
+        tag: outboundTag("direct"),
+        server: "2.2.2.2",
+      },
+    ])
   );
   assertThrows(
     () => profile.generateConfig(),
@@ -173,12 +186,15 @@ Deno.test("L4 validateOutboundGraph: duplicate template tag throws", async () =>
 });
 
 Deno.test("L4 validateOutboundGraph: dangling group member throws", async () => {
-  const template = sampleTemplate();
-  template.outbounds = [
-    { type: "selector", tag: "manual-group", outbounds: ["no-such-tag"] },
-  ];
   const { value: profile } = await withWarnCapture(() =>
-    Profile.fromResolved(template, policies, [])
+    Profile.fromResolved(sampleTemplate(), [
+      ...policies,
+      {
+        type: PolicyType.Selector,
+        tag: outboundTag("manual-group"),
+        outbounds: [outboundTag("no-such-tag")],
+      },
+    ], [])
   );
   assertThrows(
     () => profile.generateConfig(),
@@ -327,12 +343,15 @@ Deno.test("L4 validateOutboundGraph: detour cycle throws", async () => {
 });
 
 Deno.test("L4 validateOutboundGraph: group self-reference throws", async () => {
-  const template = sampleTemplate();
-  template.outbounds = [
-    { type: "selector", tag: "self-loop", outbounds: ["self-loop"] },
-  ];
   const { value: profile } = await withWarnCapture(() =>
-    Profile.fromResolved(template, policies, [])
+    Profile.fromResolved(sampleTemplate(), [
+      ...policies,
+      {
+        type: PolicyType.Selector,
+        tag: outboundTag("self-loop"),
+        outbounds: [outboundTag("self-loop")],
+      },
+    ], [])
   );
   assertThrows(
     () => profile.generateConfig(),
@@ -350,7 +369,7 @@ Deno.test("L4 generateConfig caches without mutating the template", async () => 
 
   assertStrictEquals(first, second);
   assertEquals(first === template, false);
-  assertEquals(template.outbounds, []);
+  assertEquals(template, sampleTemplate());
 
   profile.resetCache();
   const third = profile.generateConfig();
