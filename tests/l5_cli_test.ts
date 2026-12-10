@@ -1,3 +1,4 @@
+import { stringify } from "jsr:@std/yaml";
 import { assertEquals } from "jsr:@std/assert";
 
 import { sampleNodes, sampleTemplate, writeJsonFixture } from "./helpers.ts";
@@ -22,7 +23,23 @@ async function withFixtures() {
   const dir = await Deno.makeTempDir();
   const subscription = await writeJsonFixture(dir, "nodes.json", sampleNodes());
   const template = await writeJsonFixture(dir, "tpl.json", sampleTemplate());
-  return { subscription, template };
+  const config = `${dir}/profile.yaml`;
+  await Deno.writeTextFile(
+    config,
+    stringify({
+      lab: {
+        template,
+        providers: {
+          src: {
+            prefix: "Region",
+            type: "json",
+            upstream: subscription,
+          },
+        },
+      },
+    }),
+  );
+  return { config };
 }
 
 function assertFixtureOutbounds(tags: string[]) {
@@ -35,7 +52,8 @@ Deno.test("L5 --help exits 0 without I/O", async () => {
   const result = await runMain(["--help"]);
   assertEquals(result.code, 0);
   assertEquals(result.stdout.includes("Usage:"), true);
-  assertEquals(result.stdout.includes("--subscription"), true);
+  assertEquals(result.stdout.includes("--config"), true);
+  assertEquals(result.stdout.includes("--profile"), true);
 });
 
 Deno.test("L5 invalid command exits 1", async () => {
@@ -45,23 +63,23 @@ Deno.test("L5 invalid command exits 1", async () => {
 });
 
 Deno.test("L5 generate prints JSON with outbounds", async () => {
-  const { subscription, template } = await withFixtures();
+  const { config } = await withFixtures();
   const result = await runMain([
     "generate",
-    "-t",
-    template,
-    "-s",
-    subscription,
+    "-c",
+    config,
+    "-n",
+    "lab",
   ]);
 
   assertEquals(result.code, 0);
-  const config = JSON.parse(result.stdout);
-  const tags = config.outbounds.map((o: { tag: string }) => o.tag);
+  const generated = JSON.parse(result.stdout);
+  const tags = generated.outbounds.map((o: { tag: string }) => o.tag);
   assertFixtureOutbounds(tags);
 });
 
 Deno.test("L5 server returns the generated JSON", async () => {
-  const { subscription, template } = await withFixtures();
+  const { config } = await withFixtures();
   const port = 20000 + Math.floor(Math.random() * 10000);
   const command = new Deno.Command(Deno.execPath(), {
     args: [
@@ -74,10 +92,8 @@ Deno.test("L5 server returns the generated JSON", async () => {
       String(port),
       "-l",
       "127.0.0.1",
-      "-t",
-      template,
-      "-s",
-      subscription,
+      "-c",
+      config,
     ],
     stdout: "null",
     stderr: "null",

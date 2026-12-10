@@ -49,19 +49,24 @@ JSON 订阅里的节点已经是端点，原样保留，不再按协议重写。
 ## 用法
 
 ```sh
-deno run --allow-read --allow-net main.ts generate -t <template-url> -s <subscription-url>
+deno run --allow-read --allow-net main.ts generate
 deno run --allow-read --allow-net main.ts server -p 3000 -l 127.0.0.1
 ```
+
+配置写在 `profile.yaml`，不在 `main.ts` 里写死。顶层键是 profile 名。`template`
+是模板；不带路径的文件名从 `templates/` 找。`providers` 的键是订阅名。`prefix` 指定分组策略：
+`Region` 用国名，`RegExp` 用国旗。`type` 是 `base64` 或 `json`，`upstream` 是订阅 URL。
+`outbounds` 按 sing-box JSON 原样追加到模板出站。
 
 `generate` 把 JSON 打到 stdout。`server`
 启动时拉一次订阅，之后每个请求返回同一份配置。
 
-| 参数                 | 说明                                |
-| -------------------- | ----------------------------------- |
-| `-t, --template`     | 模板 URL，支持 `file://` 和 HTTP(S) |
-| `-s, --subscription` | 订阅 URL                            |
-| `-p, --port`         | `server` 监听端口，默认 3000        |
-| `-l, --listen`       | `server` 监听地址，默认 `0.0.0.0`   |
+| 参数              | 说明                                                         |
+| ----------------- | ------------------------------------------------------------ |
+| `-c, --config`    | profile 文件，默认是 `main.ts` 旁边的 `profile.yaml`         |
+| `-n, --profile`   | profile 名。文件里只有一个时可省略                           |
+| `-p, --port`      | `server` 监听端口，默认 3000                                 |
+| `-l, --listen`    | `server` 监听地址，默认 `0.0.0.0`                            |
 
 自带模板：`templates/tproxy.json`、`templates/socks5.json`、`templates/mobile.json`。
 
@@ -69,9 +74,6 @@ deno run --allow-read --allow-net main.ts server -p 3000 -l 127.0.0.1
 
 - JSON：顶层 `outbounds` 数组。不认识的 `type` 会丢掉。
 - Base64：解码后按行读取 `vmess://`、`vless://`、`trojan://`、`ss://`。
-
-命令行目前只接了一个 `Region.json`。Base64 订阅要在 `main.ts` 里改用
-`Region.base64`，否则 `JSON.parse` 会失败。
 
 ## 测试
 
@@ -81,7 +83,6 @@ deno task test
 
 ## 还没做
 
-- CLI 不能选 Provider，也不能一次合并多个订阅。
 - URI 转换不完整：VMess 传输被清空，VLESS 不写传输层，Trojan 固定 TCP。
 - 没有 hysteria2、tuic、wireguard 等协议，也不读 Clash/YAML。
 - `urltest` 只有 `type`、`tag`、`outbounds`，没有测速 URL 和间隔。

@@ -16,10 +16,16 @@ interface Rule {
   [key: string]: unknown;
 }
 
+const seedPolicies: PolicyConfig[] = [
+  { type: PolicyType.Direct, tag: outboundTag("direct") },
+  { type: PolicyType.Block, tag: outboundTag("block") },
+];
+
 interface ProfileConfig {
   template: string;
-  policies: PolicyConfig[];
+  policies?: PolicyConfig[];
   providers: Promise<Provider>[];
+  outbounds?: Array<Record<string, unknown>>;
 }
 
 type OutboundConfig = EndpointConfig | PolicyConfig | {
@@ -67,8 +73,19 @@ export class Profile {
   static async create(config: ProfileConfig) {
     const fileContent = await loadData(config.template);
     const template = JSON.parse(fileContent) as Template;
+    const extra = config.outbounds ?? [];
+    if (extra.length > 0) {
+      template.outbounds = [
+        ...(template.outbounds ?? []),
+        ...(extra as OutboundConfig[]),
+      ];
+    }
     const providers = await Promise.all(config.providers);
-    return Profile.fromResolved(template, config.policies, providers);
+    return Profile.fromResolved(
+      template,
+      config.policies ?? seedPolicies,
+      providers,
+    );
   }
 
   // sing-box 1.11+ action rules do not use outbound.

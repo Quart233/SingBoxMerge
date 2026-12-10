@@ -10,7 +10,7 @@ export class RegExp extends Provider {
     return match ? match.toString() : "misc";
   }
 
-  static async fromBase64(f: Fields) {
+  static async base64(f: Fields) {
     const instance = new RegExp(f.name);
     const base64 = await loadData(f.url);
     instance.endpoints = parseBase64(base64);

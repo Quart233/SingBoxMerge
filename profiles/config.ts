@@ -1,0 +1,138 @@
+import { resolve } from "node:path";
+import { pathToFileURL } from "node:url";
+
+import { parse } from "jsr:@std/yaml";
+
+import { Profile } from "./profile.ts";
+import {
+  assembleProvider,
+  type ProviderSpec,
+  Strategy,
+  UpstreamType,
+} from "../providers/mod.ts";
+import { loadData } from "../utils/file.ts";
+
+export interface ProfileSpec {
+  name: string;
+  template: string;
+  outbounds: Array<Record<string, unknown>>;
+  providers: ProviderSpec[];
+}
+
+const templatesUrl = new URL("../templates/", import.meta.url);
+
+function asStrategy(value: string): Strategy {
+  switch (value) {
+    case Strategy.RegExp:
+    case Strategy.Region:
+      return value;
+    default:
+      throw new Error(`Unknown provider prefix: ${value}`);
+  }
+}
+
+function asUpstreamType(value: string, name: string): UpstreamType {
+  switch (value) {
+    case UpstreamType.Base64:
+    case UpstreamType.Json:
+      return value;
+    default:
+      throw new Error(`Unknown provider type for ${name}: ${value}`);
+  }
+}
+
+function asRecord(value: unknown, message: string): Record<string, unknown> {
+  if (typeof value !== "object" || value == null || Array.isArray(value)) {
+    throw new Error(message);
+  }
+  return value as Record<string, unknown>;
+}
+
+function asOutbounds(raw: unknown): Array<Record<string, unknown>> {
+  if (raw == null) return [];
+  if (!Array.isArray(raw)) {
+    throw new Error("Invalid outbounds: expected an array");
+  }
+  return raw.map((item, index) =>
+    asRecord(item, `Invalid outbound at index ${index}`)
+  );
+}
+
+function asProviders(raw: unknown): ProviderSpec[] {
+  if (raw == null) return [];
+  const providers = asRecord(raw, "Invalid providers: expected a name map");
+  return Object.entries(providers).map(([name, value]) => {
+    const spec = asRecord(value, `Invalid provider: ${name}`);
+    const { prefix, type, upstream } = spec;
+    if (
+      typeof prefix !== "string" || typeof type !== "string" ||
+      typeof upstream !== "string"
+    ) {
+      throw new Error(
+        `Invalid provider ${name}: missing prefix, type, or upstream`,
+      );
+    }
+    return {
+      name,
+      prefix: asStrategy(prefix),
+      type: asUpstreamType(type, name),
+      upstream,
+    };
+  });
+}
+
+export function parseProfile(text: string, name?: string): ProfileSpec {
+  const parsed = parse(text);
+  const document = asRecord(
+    parsed,
+    "Invalid profile file: expected a map of profiles",
+  );
+  const names = Object.keys(document);
+  if (names.length === 0) {
+    throw new Error("Profile file has no profiles");
+  }
+  const selected = name || (names.length === 1 ? names[0] : undefined);
+  if (!selected) {
+    throw new Error(`Multiple profiles, pass --profile: ${names.join(", ")}`);
+  }
+  if (!(selected in document)) {
+    throw new Error(`Unknown profile: ${selected}`);
+  }
+  const profile = asRecord(document[selected], `Invalid profile: ${selected}`);
+  if (typeof profile.template !== "string" || profile.template === "") {
+    throw new Error(`Invalid profile ${selected}: missing template`);
+  }
+  return {
+    name: selected,
+    template: profile.template,
+    outbounds: asOutbounds(profile.outbounds),
+    providers: asProviders(profile.providers),
+  };
+}
+
+export function resolveTemplate(template: string, configUrl: string): string {
+  if (template.includes("://")) return template;
+  if (template.startsWith("/")) return pathToFileURL(template).href;
+  if (template.startsWith(".") || template.includes("/")) {
+    return new URL(template, configUrl).href;
+  }
+  return new URL(template, templatesUrl).href;
+}
+
+function asConfigUrl(value: string): string {
+  if (value.includes("://")) return value;
+  return pathToFileURL(resolve(value)).href;
+}
+
+export async function loadProfile(
+  config: string,
+  name?: string,
+): Promise<Profile> {
+  const configUrl = asConfigUrl(config);
+  const spec = parseProfile(await loadData(configUrl), name);
+  return await Profile.create({
+    template: resolveTemplate(spec.template, configUrl),
+    outbounds: spec.outbounds,
+    providers: spec.providers.map(assembleProvider),
+  });
+}

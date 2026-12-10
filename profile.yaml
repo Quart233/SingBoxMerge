@@ -1,0 +1,24 @@
+tproxy: # [profile]
+  template: tproxy.json
+  outbounds: [
+    {
+      "tag": "localhost",
+      "type": "vmess",
+      "server": "127.0.0.1",
+      "server_port": 8080,
+      "security": "auto",
+      "alter_id": 0,
+      "global_padding": false,
+      "authenticated_length": true,
+      "network": "tcp"
+    }
+  ] # JSON Schema
+  providers:
+    daniu:
+      prefix: Region
+      type: base64
+      upstream: file:///home/[username]/subscriptions/example.base64
+    facmeta:
+      prefix: RegExp
+      type: base64
+      upstream: file:///home/[username]/subscriptions/example.base64
