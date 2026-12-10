@@ -45,7 +45,7 @@ async function withFixtures() {
 function assertFixtureOutbounds(tags: string[]) {
   assertEquals(tags.includes("default"), true);
   assertEquals(tags.includes("Youtube"), true);
-  assertEquals(tags.includes("Japan | tokyo"), true);
+  assertEquals(tags.includes("src | tokyo"), true);
 }
 
 Deno.test("L5 --help exits 0 without I/O", async () => {

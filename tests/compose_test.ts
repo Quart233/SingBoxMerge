@@ -23,7 +23,7 @@ Deno.test("compose: Region.json reads file:// subscription", async () => {
   );
   assertEquals(
     provider.groups().map((g) => g.config.tag),
-    ["src Japan", "src misc"],
+    ["Japan", "misc"],
   );
 });
 
@@ -46,8 +46,8 @@ Deno.test("compose: Profile.create merges template file and provider", async () 
   const tags = outbounds.map((o) => o.tag);
 
   assertEquals(tags.includes("Youtube"), true);
-  assertEquals(tags.includes("src Japan"), true);
-  assertEquals(tags.includes("Japan | tokyo"), true);
+  assertEquals(tags.includes("Japan"), true);
+  assertEquals(tags.includes("src | tokyo"), true);
   assertEquals(config.route.final, "default");
   assertEquals(
     outbounds.find((o) => o.tag === "src")?.type,

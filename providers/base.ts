@@ -1,9 +1,12 @@
 import {
   Endpoint,
+  type OutboundTag,
   outboundTag,
   Policy,
   PolicyType,
 } from "../outbounds/mod.ts";
+
+export const miscRegion = "misc";
 
 export abstract class Provider {
   name: string;
@@ -16,31 +19,56 @@ export abstract class Provider {
 
   protected abstract prefix(tag: string): string;
 
+  // 地区标记换成订阅源名。没有标记的，订阅源名加在前面。
+  protected retag(tag: string): string {
+    const region = this.prefix(tag);
+    const start = region === miscRegion ? -1 : tag.indexOf(region);
+    if (start < 0) return `${this.name} ${tag}`;
+    return `${tag.slice(0, start)}${this.name}${
+      tag.slice(start + region.length)
+    }`;
+  }
+
+  nodes(): Endpoint[] {
+    const renamed = new Map<string, OutboundTag>(
+      this.endpoints.map((endpoint) => [
+        endpoint.config.tag,
+        outboundTag(this.retag(endpoint.config.tag)),
+      ]),
+    );
+    return this.endpoints.map((endpoint) => {
+      const detour = endpoint.config.detour;
+      return new Endpoint({
+        ...endpoint.config,
+        tag: renamed.get(endpoint.config.tag) ??
+          outboundTag(this.retag(endpoint.config.tag)),
+        ...(typeof detour === "string"
+          ? { detour: renamed.get(detour) ?? detour }
+          : {}),
+      });
+    });
+  }
+
   groups(): Policy[] {
     const countries = this.endpoints.reduce(
-      (hashMap: { [key: string]: Endpoint[] }, endpoint) => {
-        const flag = this.prefix(endpoint.config.tag);
-
-        hashMap[flag] = hashMap[flag] || [];
-        hashMap[flag].push(endpoint);
-
+      (hashMap: { [key: string]: OutboundTag[] }, endpoint) => {
+        const region = this.prefix(endpoint.config.tag);
+        hashMap[region] = hashMap[region] || [];
+        hashMap[region].push(outboundTag(this.retag(endpoint.config.tag)));
         return hashMap;
       },
       {},
     );
 
-    return Object.keys(countries).map((flag) => {
-      const members: Array<Endpoint["config"]["tag"]> = countries[flag].map(
-        (endpoint) => endpoint.config.tag,
-      );
-      return new Policy(
+    return Object.keys(countries).map((region) =>
+      new Policy(
         {
-          tag: outboundTag(`${this.name} ${flag}`),
+          tag: outboundTag(region),
           type: PolicyType.Selector,
         },
-        members,
-      );
-    });
+        countries[region],
+      )
+    );
   }
 
   toConfig() {

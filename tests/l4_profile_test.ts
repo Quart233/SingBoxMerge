@@ -76,11 +76,11 @@ Deno.test("L4 generateConfig: outbound order, policy skip, template kept", async
     "block",
     "default",
     "Youtube",
-    "src Japan",
-    "src misc",
+    "Japan",
+    "misc",
     "src",
-    "Japan | tokyo",
-    "misc-node",
+    "src | tokyo",
+    "src misc-node",
   ]);
 
   const byTag = Object.fromEntries(outbounds.map((o) => [o.tag, o]));
@@ -90,13 +90,13 @@ Deno.test("L4 generateConfig: outbound order, policy skip, template kept", async
   assertEquals(byTag.default, {
     tag: "default",
     type: PolicyType.Selector,
-    outbounds: ["src Japan", "src misc"],
+    outbounds: ["Japan", "misc"],
   });
-  assertEquals(byTag.Youtube.outbounds, ["src Japan", "src misc"]);
+  assertEquals(byTag.Youtube.outbounds, ["Japan", "misc"]);
   assertEquals(byTag.src, {
     tag: "src",
     type: PolicyType.URLTest,
-    outbounds: ["Japan | tokyo", "misc-node"],
+    outbounds: ["src | tokyo", "src misc-node"],
   });
   assertEquals(byTag.DoH.domain_resolver, "DNSPod");
   assertEquals(config.log, template.log);
@@ -113,7 +113,7 @@ Deno.test("L4 generateConfig keeps profile endpoints and does not duplicate tags
   const template = sampleTemplate();
   const kept = {
     type: EndpointType.Vless,
-    tag: outboundTag("Japan | tokyo"),
+    tag: outboundTag("src | tokyo"),
     server: "9.9.9.9",
     server_port: 443,
     uuid: "keep",
@@ -133,11 +133,11 @@ Deno.test("L4 generateConfig keeps profile endpoints and does not duplicate tags
   assertEquals(config.route.final, "default");
   assertEquals(
     outbounds.find((outbound) => outbound.tag === "default")?.outbounds,
-    ["Japan | tokyo", "src Japan", "src misc"],
+    ["src | tokyo", "Japan", "misc"],
   );
   assertEquals(
     outbounds.find((outbound) => outbound.tag === "Youtube")?.outbounds,
-    ["src Japan", "src misc"],
+    ["Japan", "misc"],
   );
   assertEquals(
     outbounds.filter((outbound) => outbound.tag === "default").length,
@@ -148,13 +148,13 @@ Deno.test("L4 generateConfig keeps profile endpoints and does not duplicate tags
     1,
   );
   assertEquals(
-    outbounds.filter((outbound) => outbound.tag === "Japan | tokyo"),
+    outbounds.filter((outbound) => outbound.tag === "src | tokyo"),
     [kept],
   );
   assertEquals(outbounds.some((outbound) => outbound.tag === "block"), true);
   assertEquals(outbounds.some((outbound) => outbound.tag === "Youtube"), true);
   assertEquals(
-    outbounds.some((outbound) => outbound.tag === "misc-node"),
+    outbounds.some((outbound) => outbound.tag === "src misc-node"),
     true,
   );
 });
@@ -173,7 +173,7 @@ Deno.test("L4 generateConfig puts profile endpoints first in default", async () 
       },
       {
         type: EndpointType.Vmess,
-        tag: outboundTag("src Japan"),
+        tag: outboundTag("Japan"),
         server: "10.0.0.1",
       },
     ])
@@ -189,14 +189,46 @@ Deno.test("L4 generateConfig puts profile endpoints first in default", async () 
 
   assertEquals(byTag.default.outbounds, [
     "localhost",
-    "src Japan",
-    "src misc",
+    "Japan",
+    "misc",
   ]);
-  assertEquals(byTag.Youtube.outbounds, ["src Japan", "src misc"]);
+  assertEquals(byTag.Youtube.outbounds, ["Japan", "misc"]);
   assertEquals(
-    outbounds.filter((outbound) => outbound.tag === "src Japan").length,
+    outbounds.filter((outbound) => outbound.tag === "Japan").length,
     1,
   );
+});
+
+Deno.test("L4 generateConfig merges providers into fixed region groups", async () => {
+  const daniu = new StubProvider("daniu", [
+    leaf("Japan | tokyo"),
+    leaf("misc-node"),
+  ]);
+  const facmeta = new StubProvider("facmeta", [
+    leaf("Japan | osaka"),
+    leaf("plain"),
+  ]);
+  const { value: profile } = await withWarnCapture(() =>
+    Profile.fromResolved(sampleTemplate(), policies, [daniu, facmeta])
+  );
+  const config = profile.generateConfig();
+  const outbounds = config.outbounds as unknown as Array<
+    Record<string, unknown>
+  >;
+  const byTag = Object.fromEntries(outbounds.map((outbound) => [
+    outbound.tag,
+    outbound,
+  ]));
+
+  assertEquals(byTag.Japan.outbounds, ["daniu | tokyo", "facmeta | osaka"]);
+  assertEquals(byTag.misc.outbounds, ["daniu misc-node", "facmeta plain"]);
+  assertEquals(byTag.Youtube.outbounds, ["Japan", "misc"]);
+  assertEquals(byTag.default.outbounds, ["Japan", "misc"]);
+  assertEquals(byTag.daniu.outbounds, ["daniu | tokyo", "daniu misc-node"]);
+  assertEquals(byTag.facmeta.outbounds, [
+    "facmeta | osaka",
+    "facmeta plain",
+  ]);
 });
 
 Deno.test("L4 fromResolved rejects template outbounds", () => {
@@ -274,26 +306,34 @@ Deno.test("L4 generateConfig drops template rule_set routes and appends profile 
     { rule_set: ["geosite-cn", "geosite-apple"], outbound: "Cn" },
   ];
   const { value: profile } = await withWarnCapture(() =>
-    Profile.fromResolved(source, policies, [], [
-      {
-        tag: "geoip-cn",
-        type: "remote",
-        format: "binary",
-        url: "https://example/geoip-cn.srs",
-      },
-      {
-        tag: "geosite-cn",
-        type: "remote",
-        format: "binary",
-        url: "https://example/geosite-cn.srs",
-      },
-      {
-        tag: "geosite-apple",
-        type: "remote",
-        format: "binary",
-        url: "https://example/apple.srs",
-      },
-    ], true, [], rules)
+    Profile.fromResolved(
+      source,
+      policies,
+      [],
+      [
+        {
+          tag: "geoip-cn",
+          type: "remote",
+          format: "binary",
+          url: "https://example/geoip-cn.srs",
+        },
+        {
+          tag: "geosite-cn",
+          type: "remote",
+          format: "binary",
+          url: "https://example/geosite-cn.srs",
+        },
+        {
+          tag: "geosite-apple",
+          type: "remote",
+          format: "binary",
+          url: "https://example/apple.srs",
+        },
+      ],
+      true,
+      [],
+      rules,
+    )
   );
   const config = profile.generateConfig();
   const tags = (config.outbounds as Array<{ tag: string }>).map((outbound) =>
@@ -473,7 +513,7 @@ Deno.test("L4 validateOutboundGraph: detour cycle throws", async () => {
   assertThrows(
     () => profile.generateConfig(),
     Error,
-    "Outbound reference cycle: a -> b -> a",
+    "Outbound reference cycle: src a -> src b -> src a",
   );
 });
 

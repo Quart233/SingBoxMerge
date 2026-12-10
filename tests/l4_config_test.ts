@@ -263,10 +263,14 @@ Deno.test("L4 loadProfile: assembles providers by strategy and type", async () =
   assertEquals(tags.includes("Localhost"), true);
   assertEquals(tags.includes("direct"), true);
   assertEquals(tags.includes("block"), true);
-  assertEquals(tags.includes("daniu misc"), true);
-  assertEquals(tags.includes("vl-1"), true);
-  assertEquals(tags.includes("facmeta Japan"), true);
-  assertEquals(tags.includes("Japan | tokyo"), true);
+  assertEquals(tags.includes("misc"), true);
+  assertEquals(tags.includes("daniu vl-1"), true);
+  assertEquals(tags.includes("Japan"), true);
+  assertEquals(tags.includes("facmeta | tokyo"), true);
+  assertEquals(tags.includes("daniu misc"), false);
+  assertEquals(tags.includes("vl-1"), false);
+  assertEquals(tags.includes("facmeta Japan"), false);
+  assertEquals(tags.includes("Japan | tokyo"), false);
   assertEquals(tags.includes("facmeta"), true);
   assertEquals(tags.includes("daniu"), true);
 });

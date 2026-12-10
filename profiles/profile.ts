@@ -219,7 +219,7 @@ export class Profile {
       .map((provider) =>
         new Policy(
           { tag: outboundTag(provider.name), type: PolicyType.URLTest },
-          provider.endpoints.map((endpoint) => endpoint.config.tag),
+          provider.nodes().map((endpoint) => endpoint.config.tag),
         )
       );
   }
@@ -345,8 +345,8 @@ export class Profile {
     const profileOutbounds = this.endpoints.map((endpoint) =>
       endpoint.toConfig()
     );
-    const countryGroups = this.providers.flatMap((provider) =>
-      provider.groups()
+    const countryGroups = mergeRegionGroups(
+      this.providers.flatMap((provider) => provider.groups()),
     );
     const reserved = this.reservedTags(
       new Set(countryGroups.map((group) => group.config.tag)),
@@ -381,7 +381,7 @@ export class Profile {
       extras.push(policy.toConfig());
     }
     for (
-      const endpoint of this.providers.flatMap((provider) => provider.endpoints)
+      const endpoint of this.providers.flatMap((provider) => provider.nodes())
     ) {
       if (taken.has(endpoint.config.tag)) continue;
       taken.add(endpoint.config.tag);
@@ -453,6 +453,18 @@ export class Profile {
   public resetCache(): void {
     this.cachedConfig = null;
   }
+}
+
+// 同一地区的多个订阅源并成一个组。成员是改写后的节点 tag。
+function mergeRegionGroups(groups: Policy[]): Policy[] {
+  const merged = groups.reduce((acc, group) => {
+    const tag = group.config.tag;
+    acc.set(tag, uniqueTags([...(acc.get(tag) ?? []), ...group.members]));
+    return acc;
+  }, new Map<OutboundTag, OutboundTag[]>());
+  return [...merged].map(([tag, members]) =>
+    new Policy({ tag, type: PolicyType.Selector }, members)
+  );
 }
 
 function uniqueTags(tags: OutboundTag[]): OutboundTag[] {

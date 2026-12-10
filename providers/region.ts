@@ -1,6 +1,6 @@
 import { getNames } from "npm:country-list@2.3.0";
 
-import { Provider } from "./base.ts";
+import { miscRegion, Provider } from "./base.ts";
 import { Fields } from "./mod.ts";
 import { loadData } from "../utils/file.ts";
 import { parseBase64, parseJson } from "../parsers/mod.ts";
@@ -9,7 +9,7 @@ export class Region extends Provider {
   override prefix(t: string) {
     const keyword = t.split("|")[0].trim();
     const match = getNames().includes(keyword); // Keywords
-    return match ? keyword : "misc";
+    return match ? keyword : miscRegion;
   }
 
   static async base64(f: Fields) {

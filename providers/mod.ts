@@ -1,6 +1,6 @@
 import { RegExp } from "./regex.ts";
 import { Region } from "./region.ts";
-import { Provider } from "./base.ts";
+import { miscRegion, Provider } from "./base.ts";
 
 export interface Fields {
   name: string;
@@ -48,4 +48,4 @@ export function assembleProvider(spec: ProviderSpec): Promise<Provider> {
   });
 }
 
-export { Provider, RegExp, Region };
+export { miscRegion, Provider, RegExp, Region };

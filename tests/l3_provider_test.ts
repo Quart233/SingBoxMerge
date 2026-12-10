@@ -16,16 +16,24 @@ Deno.test("L3 Region.prefix: country name vs misc", () => {
     leaf("🇺🇸 BWH"),
     leaf("not-a-country"),
   ];
-  assertEquals(groupTags(provider), [
-    "auska Japan",
-    "auska misc",
-  ]);
+  assertEquals(groupTags(provider), ["Japan", "misc"]);
+  assertEquals(
+    provider.groups().map((group) => group.toConfig().outbounds),
+    [
+      ["auska | tokyo"],
+      ["auska 🇺🇸 BWH", "auska not-a-country"],
+    ],
+  );
 });
 
 Deno.test("L3 RegExp.prefix: flag emoji vs misc", () => {
   const provider = new RegExp("auska");
   provider.endpoints = [leaf("🇺🇸 BWH"), leaf("Japan | tokyo")];
-  assertEquals(groupTags(provider), ["auska 🇺🇸", "auska misc"]);
+  assertEquals(groupTags(provider), ["🇺🇸", "misc"]);
+  assertEquals(
+    provider.groups().map((group) => group.toConfig().outbounds),
+    [["auska BWH"], ["auska Japan | tokyo"]],
+  );
 });
 
 Deno.test("L3 groups: same prefix share a selector tag", () => {
@@ -39,20 +47,20 @@ Deno.test("L3 groups: same prefix share a selector tag", () => {
   const groups = provider.groups();
   assertEquals(
     groups.map((g) => g.config.tag),
-    ["auska Japan", "auska misc"],
+    ["Japan", "misc"],
   );
   assertEquals(
     groups.map((g) => g.toConfig()),
     [
       {
         type: PolicyType.Selector,
-        tag: "auska Japan",
-        outbounds: ["Japan | a", "Japan | b"],
+        tag: "Japan",
+        outbounds: ["auska | a", "auska | b"],
       },
       {
         type: PolicyType.Selector,
-        tag: "auska misc",
-        outbounds: ["misc-node"],
+        tag: "misc",
+        outbounds: ["auska misc-node"],
       },
     ],
   );

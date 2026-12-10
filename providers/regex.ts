@@ -1,4 +1,4 @@
-import { Provider } from "./base.ts";
+import { miscRegion, Provider } from "./base.ts";
 import { Fields } from "./mod.ts";
 
 import { parseBase64, parseJson } from "../parsers/mod.ts";
@@ -7,7 +7,7 @@ import { loadData } from "../utils/file.ts";
 export class RegExp extends Provider {
   prefix(t: string) {
     const match = t.match(/[\u{1F1E6}-\u{1F1FF}]{2}/u); // Emoji flags
-    return match ? match.toString() : "misc";
+    return match ? match.toString() : miscRegion;
   }
 
   static async base64(f: Fields) {
