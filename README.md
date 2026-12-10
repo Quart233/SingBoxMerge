@@ -108,9 +108,38 @@ URL。`outbounds` 是端点 JSON，按 tag 写进生成结果，并作为 `defau
 deno task test
 ```
 
-## 还没做
+## 闭环
 
-- URI 转换不完整：VMess 传输被清空，VLESS 不写传输层，Trojan 固定 TCP。
-- 没有 hysteria2、tuic、wireguard 等协议，也不读 Clash/YAML。
-- `urltest` 只有 `type`、`tag`、`outbounds`，没有测速 URL 和间隔。
-- 服务不会刷新订阅，也没有鉴权。
+转换、分组、接入形态分发已经闭环。输入是订阅正文，不是供应商的登录会话。
+
+`upstream` 只是一个 URL。程序读一次正文，按 `type` 解析。登录、人机验证、Cloudflare，以及各家对网络环境的要求，没有固定模式，不在这个项目里。这些可以是另外写的服务；只要返回的仍是订阅正文，把 URL 填进 `upstream` 即可。
+
+1. **转换**：Parser 把正文收成端点。JSON 里认识的 `type` 原样保留，URI 按 scheme 分派。认不出的丢掉。
+2. **分组**：Provider 用 `prefix()` 把端点收成地区组，并把节点 tag 里的前缀换成订阅源名。每个订阅源再有一个同名 `urltest`，用来看该源的可用性，不接入 `default` 或规则组。
+3. **接入形态**：Profile 套上模板。模板只带 inbound、DNS 和接入相关的路由。出站、默认出口、`rule_set` 和 profile 的路由由程序写入。
+
+现有实现是四种协议、`Region` 与 `RegExp` 两种分组、`tproxy` / `socks5` / `mobile` 三种模板。
+
+## 扩展点
+
+新能力和这三步对齐。加一步的实现，不改另外两步的契约。
+
+### 新 Parser
+
+新协议加一个函数，返回 `Endpoint` 或 `undefined`。在 `EndpointType`、`parsers/mod.ts` 的 scheme 分派和 JSON 收窄、`profiles/config.ts` 的端点收窄里各登记一次。字面量只写在类型上。
+
+只出现在 JSON 订阅里的协议，登记类型和两处收窄即可，不要按协议重写。URI 还要在 `parsers/mod.ts` 按 scheme 分派。认不出的 scheme 或 `type` 继续丢掉，不要在 Profile 里补。
+
+现有四种 URI 只覆盖各自 scheme 的一部分：VMess 的 `transport` 是空对象，VLESS 不写传输层，Trojan 固定 TCP。要补传输或加协议，改对应 Parser。
+
+### 新分组策略
+
+新策略继承 `Provider`，实现 `prefix()`。返回值就是组名；对不上时返回 `misc`。在 `Strategy`、`providers/mod.ts` 的 `strategies`，以及 `profiles/config.ts` 的 `asStrategy` 里登记。`profile.yaml` 的 `prefix` 用这个名字。`base64` 和 `json` 两种上游都要有对应的加载函数。
+
+`prefix()` 只决定组名。改 tag、合并同一地区的多个订阅源、生成按订阅源的 `urltest`，仍由 `Provider` 和 Profile 做。策略不要自己写选择图。
+
+### 新接入形态
+
+在 `templates/` 加一份模板，在 `profile.yaml` 加一个 profile 名，写上 `template`、`dns-hijack` 和 `rules`。不带路径的文件名从 `templates/` 找。`providers`、`rule_set`、`outbounds` 留在文件顶层，各 profile 共用，不要写进 profile。
+
+模板只放 inbound、DNS 和接入相关的路由。不要写出站；非空的 `outbounds` 会直接失败。模板里的 `rule_set` 路由、`type: logical` 规则和 `route.final` 不会被采用。
