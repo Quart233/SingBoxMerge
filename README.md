@@ -39,7 +39,7 @@ JSON 订阅里的节点已经是端点，原样保留，不再按协议重写。
    `selector`。成员是订阅源按地区分出的组。
 4. 每个订阅源再生成一个同名 `urltest`，成员是该源的端点 tag。
 5. 同名 tag 不重复追加。
-6. 生成名为 `default` 的 `selector`，成员是地区组。`route.final`
+6. 生成名为 `default` 的 `selector`，成员先是配置文件顶层的端点，再是地区组。同名只留一次。`route.final`
    覆盖成这个 tag。顶层端点或种子策略里已有同名出站则不再生成。
 7. `route.rule_set` 来自配置文件顶层，不读模板。每条的 `download_detour` 写成
    `default`。
@@ -64,7 +64,7 @@ deno run --allow-read --allow-net main.ts server -p 3000 -l 127.0.0.1 -n tproxy
 ```
 
 配置写在 `profile.yaml`，不在 `main.ts` 里写死。顶层除了 profile 名，还有共用的
-`providers`、`rule_set` 和 `outbounds`。现有 profile 是 `tproxy`、`socks5`、`mobile`，只表示接入形态。这三项不写进 profile，各 profile 直接复用。`template` 是模板；不带路径的文件名从 `templates/` 找。`dns-hijack` 是布尔，省略等于 `false`。`providers` 的键是订阅名。`prefix` 指定分组策略：`Region` 用国名，`RegExp` 用国旗。`type` 是 `base64` 或 `json`，`upstream` 是订阅 URL。`outbounds` 是端点 JSON，按 tag 写进生成结果，不从模板读。`rule_set` 每项要有 `tag`、`type`、`format`、`url`；不要写 `download_detour`，生成时会填成 `default`。`rules` 是 geosite/geoip 路由，每项只有 `rule_set` 和 `outbound`。模板里的同类规则会丢掉，这些规则再整段接在模板规则后面。
+`providers`、`rule_set` 和 `outbounds`。现有 profile 是 `tproxy`、`socks5`、`mobile`，只表示接入形态。这三项不写进 profile，各 profile 直接复用。`template` 是模板；不带路径的文件名从 `templates/` 找。`dns-hijack` 是布尔，省略等于 `false`。`providers` 的键是订阅名。`prefix` 指定分组策略：`Region` 用国名，`RegExp` 用国旗。`type` 是 `base64` 或 `json`，`upstream` 是订阅 URL。`outbounds` 是端点 JSON，按 tag 写进生成结果，并作为 `default` 的成员排在地区组前面。不从模板读。`rule_set` 每项要有 `tag`、`type`、`format`、`url`；不要写 `download_detour`，生成时会填成 `default`。`rules` 是 geosite/geoip 路由，每项只有 `rule_set` 和 `outbound`。模板里的同类规则会丢掉，这些规则再整段接在模板规则后面。
 
 `generate` 把 JSON 打到 stdout。`server`
 启动时拉一次订阅，之后每个请求返回同一份配置。

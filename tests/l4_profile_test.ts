@@ -132,6 +132,14 @@ Deno.test("L4 generateConfig keeps profile endpoints and does not duplicate tags
   assertEquals(outbounds[0], kept);
   assertEquals(config.route.final, "default");
   assertEquals(
+    outbounds.find((outbound) => outbound.tag === "default")?.outbounds,
+    ["Japan | tokyo", "src Japan", "src misc"],
+  );
+  assertEquals(
+    outbounds.find((outbound) => outbound.tag === "Youtube")?.outbounds,
+    ["src Japan", "src misc"],
+  );
+  assertEquals(
     outbounds.filter((outbound) => outbound.tag === "default").length,
     1,
   );
@@ -148,6 +156,46 @@ Deno.test("L4 generateConfig keeps profile endpoints and does not duplicate tags
   assertEquals(
     outbounds.some((outbound) => outbound.tag === "misc-node"),
     true,
+  );
+});
+
+Deno.test("L4 generateConfig puts profile endpoints first in default", async () => {
+  const provider = new StubProvider("src", [
+    leaf("Japan | tokyo"),
+    leaf("misc-node"),
+  ]);
+  const { value: profile } = await withWarnCapture(() =>
+    Profile.fromResolved(sampleTemplate(), policies, [provider], [], false, [
+      {
+        type: EndpointType.Vmess,
+        tag: outboundTag("localhost"),
+        server: "127.0.0.1",
+      },
+      {
+        type: EndpointType.Vmess,
+        tag: outboundTag("src Japan"),
+        server: "10.0.0.1",
+      },
+    ])
+  );
+  const config = profile.generateConfig();
+  const outbounds = config.outbounds as unknown as Array<
+    Record<string, unknown>
+  >;
+  const byTag = Object.fromEntries(outbounds.map((outbound) => [
+    outbound.tag,
+    outbound,
+  ]));
+
+  assertEquals(byTag.default.outbounds, [
+    "localhost",
+    "src Japan",
+    "src misc",
+  ]);
+  assertEquals(byTag.Youtube.outbounds, ["src Japan", "src misc"]);
+  assertEquals(
+    outbounds.filter((outbound) => outbound.tag === "src Japan").length,
+    1,
   );
 });
 

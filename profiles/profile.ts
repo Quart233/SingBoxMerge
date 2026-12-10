@@ -352,7 +352,14 @@ export class Profile {
       new Set(countryGroups.map((group) => group.config.tag)),
     );
     const countryTags = countryGroups.map((group) => group.config.tag);
-    const defaultPolicy = this.generateDefaultPolicy(countryTags, reserved);
+    // 顶层端点先进入 default，再接地区组。规则策略组仍只有地区组。
+    const defaultPolicy = this.generateDefaultPolicy(
+      uniqueTags([
+        ...this.endpoints.map((endpoint) => endpoint.config.tag),
+        ...countryTags,
+      ]),
+      reserved,
+    );
     if (defaultPolicy) reserved.add(defaultPolicy.config.tag);
     const urltests = this.generateUrlTestPolicies(reserved);
     for (const policy of urltests) reserved.add(policy.config.tag);
@@ -446,6 +453,15 @@ export class Profile {
   public resetCache(): void {
     this.cachedConfig = null;
   }
+}
+
+function uniqueTags(tags: OutboundTag[]): OutboundTag[] {
+  const seen = new Set<OutboundTag>();
+  return tags.filter((tag) => {
+    if (seen.has(tag)) return false;
+    seen.add(tag);
+    return true;
+  });
 }
 
 function withoutRuleSetRoutes(rules: Rule[]): Rule[] {
