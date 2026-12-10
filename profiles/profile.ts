@@ -25,7 +25,7 @@ interface ProfileConfig {
   template: string;
   policies?: PolicyConfig[];
   providers: Promise<Provider>[];
-  outbounds?: Array<Record<string, unknown>>;
+  outbounds?: EndpointConfig[];
 }
 
 type OutboundConfig = EndpointConfig | PolicyConfig | {
@@ -75,10 +75,7 @@ export class Profile {
     const template = JSON.parse(fileContent) as Template;
     const extra = config.outbounds ?? [];
     if (extra.length > 0) {
-      template.outbounds = [
-        ...(template.outbounds ?? []),
-        ...(extra as OutboundConfig[]),
-      ];
+      template.outbounds = [...(template.outbounds ?? []), ...extra];
     }
     const providers = await Promise.all(config.providers);
     return Profile.fromResolved(

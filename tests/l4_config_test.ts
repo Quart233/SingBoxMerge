@@ -16,7 +16,7 @@ Deno.test("L4 parseProfile: strategies, types, and template outbounds", async ()
 
   assertEquals(spec.name, "tproxy");
   assertEquals(spec.template, "tproxy.json");
-  assertEquals(spec.outbounds[0]?.tag, "Localhost");
+  assertEquals(spec.outbounds[0]?.tag, "localhost");
   assertEquals(
     spec.providers.map((provider) => provider.name),
     ["daniu", "facmeta"],
@@ -28,6 +28,13 @@ Deno.test("L4 parseProfile: strategies, types, and template outbounds", async ()
   assertEquals(
     spec.providers.map((provider) => provider.type),
     [UpstreamType.Base64, UpstreamType.Base64],
+  );
+  assertEquals(
+    spec.providers.map((provider) => provider.upstream.href),
+    [
+      "file:///home/[username]/subscriptions/example.base64",
+      "file:///home/[username]/subscriptions/example.base64",
+    ],
   );
 });
 
@@ -56,6 +63,32 @@ two:
 `),
     Error,
     "Multiple profiles",
+  );
+  assertThrows(
+    () =>
+      parseProfile(`
+lab:
+  template: tproxy.json
+  outbounds:
+    - type: selector
+      tag: proxy
+`),
+    Error,
+    "unknown type selector",
+  );
+  assertThrows(
+    () =>
+      parseProfile(`
+lab:
+  template: tproxy.json
+  providers:
+    src:
+      prefix: Region
+      type: json
+      upstream: /tmp/nodes.json
+`),
+    Error,
+    "upstream is not a URL",
   );
 });
 

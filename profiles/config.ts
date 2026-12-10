@@ -3,6 +3,11 @@ import { pathToFileURL } from "node:url";
 
 import { parse } from "jsr:@std/yaml";
 
+import {
+  type EndpointConfig,
+  EndpointType,
+  outboundTag,
+} from "../outbounds/mod.ts";
 import { Profile } from "./profile.ts";
 import {
   assembleProvider,
@@ -15,7 +20,7 @@ import { loadData } from "../utils/file.ts";
 export interface ProfileSpec {
   name: string;
   template: string;
-  outbounds: Array<Record<string, unknown>>;
+  outbounds: EndpointConfig[];
   providers: ProviderSpec[];
 }
 
@@ -41,6 +46,13 @@ function asUpstreamType(value: string, name: string): UpstreamType {
   }
 }
 
+function asUrl(value: string, name: string): URL {
+  if (!URL.canParse(value)) {
+    throw new Error(`Invalid provider ${name}: upstream is not a URL`);
+  }
+  return new URL(value);
+}
+
 function asRecord(value: unknown, message: string): Record<string, unknown> {
   if (typeof value !== "object" || value == null || Array.isArray(value)) {
     throw new Error(message);
@@ -48,14 +60,37 @@ function asRecord(value: unknown, message: string): Record<string, unknown> {
   return value as Record<string, unknown>;
 }
 
-function asOutbounds(raw: unknown): Array<Record<string, unknown>> {
+function asEndpointType(value: unknown, index: number): EndpointType {
+  switch (value) {
+    case EndpointType.Vmess:
+    case EndpointType.Vless:
+    case EndpointType.Trojan:
+    case EndpointType.Shadowsocks:
+      return value;
+    default:
+      throw new Error(
+        `Invalid outbound at index ${index}: unknown type ${String(value)}`,
+      );
+  }
+}
+
+function asOutbounds(raw: unknown): EndpointConfig[] {
   if (raw == null) return [];
   if (!Array.isArray(raw)) {
     throw new Error("Invalid outbounds: expected an array");
   }
-  return raw.map((item, index) =>
-    asRecord(item, `Invalid outbound at index ${index}`)
-  );
+  return raw.map((item, index) => {
+    const record = asRecord(item, `Invalid outbound at index ${index}`);
+    const tag = record.tag;
+    if (typeof tag !== "string" || tag === "") {
+      throw new Error(`Invalid outbound at index ${index}: missing tag`);
+    }
+    return {
+      ...record,
+      type: asEndpointType(record.type, index),
+      tag: outboundTag(tag),
+    };
+  });
 }
 
 function asProviders(raw: unknown): ProviderSpec[] {
@@ -76,7 +111,7 @@ function asProviders(raw: unknown): ProviderSpec[] {
       name,
       prefix: asStrategy(prefix),
       type: asUpstreamType(type, name),
-      upstream,
+      upstream: asUrl(upstream, name),
     };
   });
 }

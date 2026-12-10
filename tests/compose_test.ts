@@ -14,7 +14,7 @@ import {
 Deno.test("compose: Region.json reads file:// subscription", async () => {
   const dir = await Deno.makeTempDir();
   const url = await writeJsonFixture(dir, "nodes.json", sampleNodes());
-  const provider = await Region.json({ name: "src", url });
+  const provider = await Region.json({ name: "src", url: new URL(url) });
 
   assertEquals(provider.name, "src");
   assertEquals(
@@ -36,7 +36,7 @@ Deno.test("compose: Profile.create merges template file and provider", async () 
     Profile.create({
       template,
       policies,
-      providers: [Region.json({ name: "src", url: nodes })],
+      providers: [Region.json({ name: "src", url: new URL(nodes) })],
     })
   );
   const config = profile.generateConfig();

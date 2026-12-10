@@ -4,7 +4,7 @@ import { Provider } from "./base.ts";
 
 export interface Fields {
   name: string;
-  url: string;
+  url: URL;
 }
 
 export const Strategy = {
@@ -25,7 +25,7 @@ export interface ProviderSpec {
   name: string;
   prefix: Strategy;
   type: UpstreamType;
-  upstream: string;
+  upstream: URL;
 }
 
 type Load = (fields: Fields) => Promise<Provider>;
