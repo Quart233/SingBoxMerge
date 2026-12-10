@@ -22,6 +22,12 @@
     "use_new_terminal": true
   },
   {
+    "label": "deno test",
+    "command": "deno",
+    "args": ["test", "-A", "$ZED_FILE"],
+    "tags": ["js-test"]
+  },
+  {
     "label": "Deno: info",
     "command": "deno",
     "args": ["info", "$ZED_FILE"],
