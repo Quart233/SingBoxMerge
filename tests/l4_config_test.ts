@@ -4,7 +4,12 @@ import { pathToFileURL } from "node:url";
 import { assertEquals, assertThrows } from "jsr:@std/assert";
 import { stringify } from "jsr:@std/yaml";
 
-import { loadProfile, parseProfile } from "../profiles/config.ts";
+import {
+  loadProfile,
+  loadProfiles,
+  parseProfile,
+  parseProfiles,
+} from "../profiles/config.ts";
 import { Strategy, UpstreamType } from "../providers/mod.ts";
 import { sampleNodes, sampleTemplate, writeJsonFixture } from "./helpers.ts";
 
@@ -82,6 +87,18 @@ Deno.test("L4 parseProfile: strategies, types, and profile outbounds", async () 
     mobile.rule_set.some((ruleSet) => ruleSet.tag === "geosite-cn"),
     true,
   );
+});
+
+Deno.test("L4 parseProfiles returns every profile", async () => {
+  const text = await Deno.readTextFile(
+    new URL("../profile.yaml", import.meta.url),
+  );
+  const specs = parseProfiles(text);
+  assertEquals(
+    specs.map((spec) => spec.name),
+    ["tproxy", "socks5", "mobile"],
+  );
+  assertEquals(specs.every((spec) => spec.providers.length === 2), true);
 });
 
 Deno.test("L4 parseProfile: unknown strategy and missing name", () => {
@@ -273,4 +290,40 @@ Deno.test("L4 loadProfile: assembles providers by strategy and type", async () =
   assertEquals(tags.includes("Japan | tokyo"), false);
   assertEquals(tags.includes("facmeta"), true);
   assertEquals(tags.includes("daniu"), true);
+});
+
+Deno.test("L4 loadProfiles shares one upstream fetch", async () => {
+  let hits = 0;
+  const server = Deno.serve({ hostname: "127.0.0.1", port: 0 }, () => {
+    hits += 1;
+    return new Response(JSON.stringify(sampleNodes()));
+  });
+  const addr = server.addr as Deno.NetAddr;
+  const dir = await Deno.makeTempDir();
+  const template = await writeJsonFixture(dir, "tpl.json", sampleTemplate());
+  const config = `${dir}/profile.yaml`;
+  await Deno.writeTextFile(
+    config,
+    stringify({
+      providers: {
+        src: {
+          prefix: "Region",
+          type: "json",
+          upstream: `http://127.0.0.1:${addr.port}/nodes.json`,
+        },
+      },
+      alpha: { template },
+      beta: { template, "dns-hijack": true },
+    }),
+  );
+
+  try {
+    const profiles = await loadProfiles(config);
+    assertEquals([...profiles.keys()], ["alpha", "beta"]);
+    profiles.get("alpha")?.generateConfig();
+    profiles.get("beta")?.generateConfig();
+    assertEquals(hits, 1);
+  } finally {
+    await server.shutdown();
+  }
 });

@@ -69,8 +69,10 @@ JSON 订阅里的节点已经是端点，原样保留，不再按协议重写。
 
 ```sh
 deno run --allow-read --allow-net main.ts generate -n tproxy
-deno run --allow-read --allow-net main.ts server -p 3000 -l 127.0.0.1 -n tproxy
+deno run --allow-read --allow-net main.ts server -p 3000 -l 127.0.0.1
 ```
+
+`server` 按路径选 profile：`GET /tproxy`、`/socks5`、`/mobile`。
 
 配置写在 `profile.yaml`，不在 `main.ts` 里写死。顶层除了 profile 名，还有共用的
 `providers`、`rule_set` 和 `outbounds`。现有 profile 是
@@ -86,12 +88,12 @@ URL。`outbounds` 是端点 JSON，按 tag 写进生成结果，并作为 `defau
 `outbound`。模板里的同类规则会丢掉，这些规则再整段接在模板规则后面。
 
 `generate` 把 JSON 打到 stdout。`server`
-启动时拉一次订阅，之后每个请求返回同一份配置。
+启动时拉一次订阅，按路径返回对应 profile，例如 `/tproxy`。对不上的路径返回 404。
 
 | 参数            | 说明                                                 |
 | --------------- | ---------------------------------------------------- |
 | `-c, --config`  | profile 文件，默认是 `main.ts` 旁边的 `profile.yaml` |
-| `-n, --profile` | profile 名。文件里只有一个时可省略                   |
+| `-n, --profile` | `generate` 的 profile 名。文件里只有一个时可省略。`server` 不用 |
 | `-p, --port`    | `server` 监听端口，默认 3000                         |
 | `-l, --listen`  | `server` 监听地址，默认 `0.0.0.0`                    |
 

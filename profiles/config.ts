@@ -8,11 +8,7 @@ import {
   EndpointType,
   outboundTag,
 } from "../outbounds/mod.ts";
-import {
-  Profile,
-  type RuleSetConfig,
-  type RuleSetRoute,
-} from "./profile.ts";
+import { Profile, type RuleSetConfig, type RuleSetRoute } from "./profile.ts";
 import {
   assembleProvider,
   type ProviderSpec,
@@ -199,37 +195,24 @@ function asProviders(raw: unknown): ProviderSpec[] {
   });
 }
 
-export function parseProfile(text: string, name?: string): ProfileSpec {
-  const parsed = parse(text);
-  const document = asRecord(
-    parsed,
-    "Invalid profile file: expected a map of profiles",
-  );
-  const names = profileNames(document);
-  if (names.length === 0) {
-    throw new Error("Profile file has no profiles");
-  }
-  const selected = name || (names.length === 1 ? names[0] : undefined);
-  if (!selected) {
-    throw new Error(`Multiple profiles, pass --profile: ${names.join(", ")}`);
-  }
-  if (!names.includes(selected)) {
-    throw new Error(`Unknown profile: ${selected}`);
-  }
-  const profile = asRecord(document[selected], `Invalid profile: ${selected}`);
+function profileSpec(
+  document: Record<string, unknown>,
+  name: string,
+): ProfileSpec {
+  const profile = asRecord(document[name], `Invalid profile: ${name}`);
   if (
     "rule_set" in profile || "providers" in profile ||
     "outbounds" in profile
   ) {
     throw new Error(
-      `Invalid profile ${selected}: outbounds, rule_set, and providers are file-level`,
+      `Invalid profile ${name}: outbounds, rule_set, and providers are file-level`,
     );
   }
   if (typeof profile.template !== "string" || profile.template === "") {
-    throw new Error(`Invalid profile ${selected}: missing template`);
+    throw new Error(`Invalid profile ${name}: missing template`);
   }
   return {
-    name: selected,
+    name,
     template: profile.template,
     outbounds: asOutbounds(document.outbounds),
     rule_set: asRuleSets(document.rule_set),
@@ -237,6 +220,39 @@ export function parseProfile(text: string, name?: string): ProfileSpec {
     dnsHijack: asDnsHijack(profile["dns-hijack"]),
     providers: asProviders(document.providers),
   };
+}
+
+function parseDocument(text: string): Record<string, unknown> {
+  const document = asRecord(
+    parse(text),
+    "Invalid profile file: expected a map of profiles",
+  );
+  if (profileNames(document).length === 0) {
+    throw new Error("Profile file has no profiles");
+  }
+  return document;
+}
+
+export function parseProfiles(text: string): ProfileSpec[] {
+  const document = parseDocument(text);
+  return profileNames(document).map((name) => profileSpec(document, name));
+}
+
+export function parseProfile(text: string, name?: string): ProfileSpec {
+  const specs = parseProfiles(text);
+  const selected = name || (specs.length === 1 ? specs[0].name : undefined);
+  if (!selected) {
+    throw new Error(
+      `Multiple profiles, pass --profile: ${
+        specs.map((spec) => spec.name).join(", ")
+      }`,
+    );
+  }
+  const spec = specs.find((item) => item.name === selected);
+  if (!spec) {
+    throw new Error(`Unknown profile: ${selected}`);
+  }
+  return spec;
 }
 
 export function resolveTemplate(template: string, configUrl: string): string {
@@ -253,18 +269,49 @@ function asConfigUrl(value: string): string {
   return pathToFileURL(resolve(value)).href;
 }
 
+function createProfile(
+  spec: ProfileSpec,
+  configUrl: string,
+  providers: ReturnType<typeof assembleProvider>[],
+): Promise<Profile> {
+  return Profile.create({
+    template: resolveTemplate(spec.template, configUrl),
+    outbounds: spec.outbounds,
+    rule_set: spec.rule_set,
+    rules: spec.rules,
+    dnsHijack: spec.dnsHijack,
+    providers,
+  });
+}
+
 export async function loadProfile(
   config: string,
   name?: string,
 ): Promise<Profile> {
   const configUrl = asConfigUrl(config);
   const spec = parseProfile(await loadData(configUrl), name);
-  return await Profile.create({
-    template: resolveTemplate(spec.template, configUrl),
-    outbounds: spec.outbounds,
-    rule_set: spec.rule_set,
-    rules: spec.rules,
-    dnsHijack: spec.dnsHijack,
-    providers: spec.providers.map(assembleProvider),
-  });
+  return await createProfile(
+    spec,
+    configUrl,
+    spec.providers.map(assembleProvider),
+  );
+}
+
+export async function loadProfiles(
+  config: string,
+): Promise<Map<string, Profile>> {
+  const configUrl = asConfigUrl(config);
+  const specs = parseProfiles(await loadData(configUrl));
+  const shared = specs[0];
+  if (!shared) {
+    throw new Error("Profile file has no profiles");
+  }
+  // 各 profile 共用同一批订阅请求，启动时只拉一次。
+  const providers = shared.providers.map(assembleProvider);
+  const entries = await Promise.all(
+    specs.map(async (spec) =>
+      [spec.name, await createProfile(spec, configUrl, providers)] as const
+    ),
+  );
+  return new Map(entries);
 }
