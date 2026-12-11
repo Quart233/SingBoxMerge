@@ -66,6 +66,48 @@ Deno.test("L3 groups: same prefix share a selector tag", () => {
   );
 });
 
+Deno.test("L3 Region: same suffix across countries keeps distinct tags", () => {
+  const provider = new Region("westdata");
+  provider.endpoints = [
+    leaf("Hong Kong | 01"),
+    leaf("Singapore | 01"),
+    leaf("Japan | tokyo"),
+  ];
+  assertEquals(
+    provider.nodes().map((endpoint) => endpoint.config.tag),
+    [
+      "westdata Hong Kong | 01",
+      "westdata Singapore | 01",
+      "westdata | tokyo",
+    ],
+  );
+  assertEquals(
+    provider.groups().map((group) => group.toConfig().outbounds),
+    [
+      ["westdata Hong Kong | 01"],
+      ["westdata Singapore | 01"],
+      ["westdata | tokyo"],
+    ],
+  );
+});
+
+Deno.test("L3 Region: node tag does not reuse the provider name", () => {
+  const provider = new Region("Japan");
+  provider.endpoints = [leaf("Singapore")];
+  assertEquals(provider.nodes().map((endpoint) => endpoint.config.tag), [
+    "Japan 2",
+  ]);
+});
+
+Deno.test("L3 Region: duplicate node names get a suffix", () => {
+  const provider = new Region("src");
+  provider.endpoints = [leaf("Japan | 01"), leaf("Japan | 01")];
+  assertEquals(provider.nodes().map((endpoint) => endpoint.config.tag), [
+    "src Japan | 01",
+    "src Japan | 01 2",
+  ]);
+});
+
 Deno.test("L3 toConfig: leaf endpoints only", () => {
   const provider = new Region("auska");
   provider.endpoints = [leaf("Japan | a"), leaf("misc-node")];

@@ -37,17 +37,17 @@ JSON 订阅里的节点已经是端点，原样保留，不再按协议重写。
 
 1. 配置文件顶层的端点按 tag 保留。模板不读 `outbounds`，也不改模板对象。
 2. 缺少的 `direct`、`block` 从种子策略补上。
-3. 规则里点到、且还不存在的 outbound 名，生成
-   `selector`。成员先是 `default`，再是固定地区组。同一地区的多个订阅源并成一组。
-   地区组不加 `default`：`default` 已以地区组为成员，再引用会成环。
+3. 规则里点到、且还不存在的 outbound 名，生成 `selector`。成员先是
+   `default`，再是固定地区组。同一地区的多个订阅源并成一组。 地区组不加
+   `default`：`default` 已以地区组为成员，再引用会成环。
 4. 每个订阅源再生成一个同名 `urltest`，成员是该源改写后的端点 tag。
 5. 同名 tag 不重复追加。
 6. 生成名为 `default` 的
    `selector`，成员先是配置文件顶层的端点，再是地区组。同名只留一次。`route.final`
    覆盖成这个 tag。顶层端点或种子策略里已有同名出站则不再生成。
 7. `route.rule_set` 来自配置文件顶层，不读模板。下载方式由 target 决定。
-   `1.12.0` 给远程规则集写 `download_detour: default`。`1.14.0` 和 `1.16.0`
-   生成 `detour` 为 `default` 的 HTTP 客户端，写入顶层 `http_clients` 和
+   `1.12.0` 给远程规则集写 `download_detour: default`。`1.14.0` 和 `1.16.0` 生成
+   `detour` 为 `default` 的 HTTP 客户端，写入顶层 `http_clients` 和
    `route.default_http_client`，并把每条的 `http_client` 设成它。
 8. logical 路由动作不读模板，模板里的 `type: logical` 规则丢掉。`dns-hijack`
    为真时，在开头的 action 规则（如 `sniff`）之后插入一条：端口 53 或协议
@@ -65,7 +65,9 @@ JSON 订阅里的节点已经是端点，原样保留，不再按协议重写。
 
 写进配置时，把这个前缀换成订阅源名。`Japan | tokyo` 来自 `daniu` 写成
 `daniu | tokyo`。`🇭🇰 HKG 1` 写成 `daniu HKG 1`。没有前缀的节点归
-`misc`，订阅源名加在 tag 前面。
+`misc`，订阅源名加在 tag
+前面。换完如果同名，就保留原来的节点名，前面加订阅源名，例如
+`daniu Hong Kong | 01`，不再和别的地区合成一个 tag。
 
 ## 用法
 
@@ -74,10 +76,12 @@ deno run --allow-read --allow-net main.ts generate -n tproxy --target 1.14.0
 deno run --allow-read --allow-net main.ts server -p 3000 -l 127.0.0.1
 ```
 
-`server` 按路径选 profile：`GET /tproxy`、`/socks5`、`/mobile`。官方客户端拉订阅时带
+`server` 按路径选
+profile：`GET /tproxy`、`/socks5`、`/mobile`。官方客户端拉订阅时带
 User-Agent，例如 `SFA (sing-box 1.14.4; language zh_CN)`。`SFA`、`SFI`、`SFM`、
-`SFT`、`SFW`、`SFL` 都认。程序读其中的 sing-box 版本：不到 1.14 用 `1.12.0`，不到
-1.16 用 `1.14.0`，否则用 `1.16.0`。`1.14.0-rc.3` 仍按 `1.14.0`，预发布后缀不降档。对不上的 UA，包括没有 UA，按 `1.12.0` 回退。
+`SFT`、`SFW`、`SFL` 都认。程序读其中的 sing-box 版本：不到 1.14 用
+`1.12.0`，不到 1.16 用 `1.14.0`，否则用 `1.16.0`。`1.14.0-rc.3` 仍按
+`1.14.0`，预发布后缀不降档。对不上的 UA，包括没有 UA，按 `1.12.0` 回退。
 
 配置写在 `profile.yaml`，不在 `main.ts` 里写死。顶层除了 profile 名，还有共用的
 `providers`、`rule_set` 和 `outbounds`。现有 profile 是
@@ -88,22 +92,23 @@ User-Agent，例如 `SFA (sing-box 1.14.4; language zh_CN)`。`SFA`、`SFI`、`S
 里的前缀换成订阅源名。`type` 是 `base64` 或 `json`，`upstream` 是订阅
 URL。`outbounds` 是端点 JSON，按 tag 写进生成结果，并作为 `default`
 的成员排在地区组前面。不从模板读。`rule_set` 每项要有
-`tag`、`type`、`format`、`url`；不要写 `download_detour` 或 `http_client`，生成时按
-target 填。`generate` 用 `--target` 选 `1.12.0`、`1.14.0` 或 `1.16.0`，省略等于
-`1.12.0`。`server` 不用 `--target`。`rules` 是 geosite/geoip 路由，每项只有 `rule_set` 和
+`tag`、`type`、`format`、`url`；不要写 `download_detour` 或
+`http_client`，生成时按 target 填。`generate` 用 `--target` 选
+`1.12.0`、`1.14.0` 或 `1.16.0`，省略等于 `1.12.0`。`server` 不用
+`--target`。`rules` 是 geosite/geoip 路由，每项只有 `rule_set` 和
 `outbound`。模板里的同类规则会丢掉，这些规则再整段接在模板规则后面。
 
-`generate` 把 JSON 打到 stdout。`server`
-启动时拉一次订阅，按路径返回对应 profile，例如 `/tproxy`。对不上的路径返回 404。
-每个请求按 Nginx 访问日志写一行到 stderr：`IP method path header status`。
+`generate` 把 JSON 打到 stdout。`server` 启动时拉一次订阅，按路径返回对应
+profile，例如 `/tproxy`。对不上的路径返回 404。 每个请求按 Nginx
+访问日志写一行到 stderr：`IP method path header status`。
 
-| 参数            | 说明                                                 |
-| --------------- | ---------------------------------------------------- |
-| `-c, --config`  | profile 文件，默认是 `main.ts` 旁边的 `profile.yaml` |
-| `-n, --profile` | `generate` 的 profile 名。文件里只有一个时可省略。`server` 不用 |
+| 参数            | 说明                                                                                        |
+| --------------- | ------------------------------------------------------------------------------------------- |
+| `-c, --config`  | profile 文件，默认是 `main.ts` 旁边的 `profile.yaml`                                        |
+| `-n, --profile` | `generate` 的 profile 名。文件里只有一个时可省略。`server` 不用                             |
 | `-t, --target`  | `generate` 的 sing-box 版本：`1.12.0`、`1.14.0`、`1.16.0`。省略等于 `1.12.0`。`server` 不用 |
-| `-p, --port`    | `server` 监听端口，默认 3000                         |
-| `-l, --listen`  | `server` 监听地址，默认 `0.0.0.0`                    |
+| `-p, --port`    | `server` 监听端口，默认 3000                                                                |
+| `-l, --listen`  | `server` 监听地址，默认 `0.0.0.0`                                                           |
 
 自带模板：`templates/tproxy.json`、`templates/socks5.json`、`templates/mobile.json`。
 
@@ -122,13 +127,20 @@ deno task test
 
 转换、分组、接入形态分发已经闭环。输入是订阅正文，不是供应商的登录会话。
 
-`upstream` 只是一个 URL。程序读一次正文，按 `type` 解析。登录、人机验证、Cloudflare，以及各家对网络环境的要求，没有固定模式，不在这个项目里。这些可以是另外写的服务；只要返回的仍是订阅正文，把 URL 填进 `upstream` 即可。
+`upstream` 只是一个 URL。程序读一次正文，按 `type`
+解析。登录、人机验证、Cloudflare，以及各家对网络环境的要求，没有固定模式，不在这个项目里。这些可以是另外写的服务；只要返回的仍是订阅正文，把
+URL 填进 `upstream` 即可。
 
-1. **转换**：Parser 把正文收成端点。JSON 里认识的 `type` 原样保留，URI 按 scheme 分派。认不出的丢掉。
-2. **分组**：Provider 用 `prefix()` 把端点收成地区组，并把节点 tag 里的前缀换成订阅源名。每个订阅源再有一个同名 `urltest`，用来看该源的可用性，不接入 `default` 或规则组。
-3. **接入形态**：Profile 套上模板。模板只带 inbound、DNS 和接入相关的路由。出站、默认出口、`rule_set` 和 profile 的路由由程序写入。
+1. **转换**：Parser 把正文收成端点。JSON 里认识的 `type` 原样保留，URI 按 scheme
+   分派。认不出的丢掉。
+2. **分组**：Provider 用 `prefix()` 把端点收成地区组，并把节点 tag
+   里的前缀换成订阅源名。每个订阅源再有一个同名
+   `urltest`，用来看该源的可用性，不接入 `default` 或规则组。
+3. **接入形态**：Profile 套上模板。模板只带 inbound、DNS
+   和接入相关的路由。出站、默认出口、`rule_set` 和 profile 的路由由程序写入。
 
-现有实现是四种协议、`Region` 与 `RegExp` 两种分组、`tproxy` / `socks5` / `mobile` 三种模板。
+现有实现是四种协议、`Region` 与 `RegExp` 两种分组、`tproxy` / `socks5` /
+`mobile` 三种模板。
 
 ## 扩展点
 
@@ -136,20 +148,34 @@ deno task test
 
 ### 新 Parser
 
-新协议加一个函数，返回 `Endpoint` 或 `undefined`。在 `EndpointType`、`parsers/mod.ts` 的 scheme 分派和 JSON 收窄、`profiles/config.ts` 的端点收窄里各登记一次。字面量只写在类型上。
+新协议加一个函数，返回 `Endpoint` 或 `undefined`。在
+`EndpointType`、`parsers/mod.ts` 的 scheme 分派和 JSON
+收窄、`profiles/config.ts` 的端点收窄里各登记一次。字面量只写在类型上。
 
-只出现在 JSON 订阅里的协议，登记类型和两处收窄即可，不要按协议重写。URI 还要在 `parsers/mod.ts` 按 scheme 分派。认不出的 scheme 或 `type` 继续丢掉，不要在 Profile 里补。
+只出现在 JSON 订阅里的协议，登记类型和两处收窄即可，不要按协议重写。URI 还要在
+`parsers/mod.ts` 按 scheme 分派。认不出的 scheme 或 `type` 继续丢掉，不要在
+Profile 里补。
 
-现有四种 URI 只覆盖各自 scheme 的一部分：VMess 的 `transport` 是空对象，VLESS 不写传输层，Trojan 固定 TCP。要补传输或加协议，改对应 Parser。
+现有四种 URI 只覆盖各自 scheme 的一部分：VMess 的 `transport` 是空对象，VLESS
+不写传输层，Trojan 固定 TCP。要补传输或加协议，改对应 Parser。
 
 ### 新分组策略
 
-新策略继承 `Provider`，实现 `prefix()`。返回值就是组名；对不上时返回 `misc`。在 `Strategy`、`providers/mod.ts` 的 `strategies`，以及 `profiles/config.ts` 的 `asStrategy` 里登记。`profile.yaml` 的 `prefix` 用这个名字。`base64` 和 `json` 两种上游都要有对应的加载函数。
+新策略继承 `Provider`，实现 `prefix()`。返回值就是组名；对不上时返回 `misc`。在
+`Strategy`、`providers/mod.ts` 的 `strategies`，以及 `profiles/config.ts` 的
+`asStrategy` 里登记。`profile.yaml` 的 `prefix` 用这个名字。`base64` 和 `json`
+两种上游都要有对应的加载函数。
 
-`prefix()` 只决定组名。改 tag、合并同一地区的多个订阅源、生成按订阅源的 `urltest`，仍由 `Provider` 和 Profile 做。策略不要自己写选择图。
+`prefix()` 只决定组名。改 tag、合并同一地区的多个订阅源、生成按订阅源的
+`urltest`，仍由 `Provider` 和 Profile 做。策略不要自己写选择图。
 
 ### 新接入形态
 
-在 `templates/` 加一份模板，在 `profile.yaml` 加一个 profile 名，写上 `template`、`dns-hijack` 和 `rules`。不带路径的文件名从 `templates/` 找。`providers`、`rule_set`、`outbounds` 留在文件顶层，各 profile 共用，不要写进 profile。
+在 `templates/` 加一份模板，在 `profile.yaml` 加一个 profile 名，写上
+`template`、`dns-hijack` 和 `rules`。不带路径的文件名从 `templates/`
+找。`providers`、`rule_set`、`outbounds` 留在文件顶层，各 profile 共用，不要写进
+profile。
 
-模板只放 inbound、DNS 和接入相关的路由。不要写出站；非空的 `outbounds` 会直接失败。模板里的 `rule_set` 路由、`type: logical` 规则和 `route.final` 不会被采用。
+模板只放 inbound、DNS 和接入相关的路由。不要写出站；非空的 `outbounds`
+会直接失败。模板里的 `rule_set` 路由、`type: logical` 规则和 `route.final`
+不会被采用。

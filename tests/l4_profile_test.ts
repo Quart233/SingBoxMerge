@@ -12,6 +12,7 @@ import {
 } from "../outbounds/mod.ts";
 import { Profile } from "../profiles/profile.ts";
 import { SingBoxTarget } from "../profiles/target.ts";
+import { Region } from "../providers/region.ts";
 import {
   leaf,
   policies,
@@ -248,6 +249,55 @@ Deno.test("L4 fromResolved rejects template outbounds", () => {
   );
 });
 
+Deno.test("L4 generateConfig keeps collided region suffixes distinct", async () => {
+  const provider = new Region("westdata");
+  provider.endpoints = [
+    leaf("Hong Kong | 01"),
+    leaf("Singapore | 01"),
+  ];
+  const { value: profile } = await withWarnCapture(() =>
+    Profile.fromResolved(sampleTemplate(), policies, [provider])
+  );
+  const config = profile.generateConfig();
+  const outbounds = config.outbounds as unknown as Array<
+    Record<string, unknown>
+  >;
+  const urltest = outbounds.find((outbound) => outbound.tag === "westdata");
+  assertEquals(urltest?.outbounds, [
+    "westdata Hong Kong | 01",
+    "westdata Singapore | 01",
+  ]);
+  assertEquals(
+    outbounds.filter((outbound) => outbound.tag === "westdata Hong Kong | 01")
+      .length,
+    1,
+  );
+  assertEquals(
+    outbounds.filter((outbound) => outbound.tag === "westdata Singapore | 01")
+      .length,
+    1,
+  );
+});
+
+Deno.test("L4 validateOutboundGraph: duplicate group member throws", async () => {
+  class DupNodes extends StubProvider {
+    override nodes(): Endpoint[] {
+      const once = super.nodes();
+      return [...once, ...once];
+    }
+  }
+  const { value: profile } = await withWarnCapture(() =>
+    Profile.fromResolved(sampleTemplate(), policies, [
+      new DupNodes("src", [leaf("Japan | tokyo")]),
+    ])
+  );
+  assertThrows(
+    () => profile.generateConfig(),
+    Error,
+    'Duplicate member tag: "src" lists "src | tokyo" more than once',
+  );
+});
+
 Deno.test("L4 validateOutboundGraph: duplicate profile tag throws", async () => {
   const { value: profile } = await withWarnCapture(() =>
     Profile.fromResolved(sampleTemplate(), policies, [], [], false, [
@@ -436,7 +486,10 @@ Deno.test("L4 generateConfig overwrites template final and rule_set", async () =
   const newest = profile.generateConfig(SingBoxTarget.V1_16_0);
   assertEquals(newest.http_clients, config.http_clients);
   assertEquals(newest.route.rule_set, config.route.rule_set);
-  assertEquals(newest.route.default_http_client, config.route.default_http_client);
+  assertEquals(
+    newest.route.default_http_client,
+    config.route.default_http_client,
+  );
   assertEquals(newest === config, false);
 });
 

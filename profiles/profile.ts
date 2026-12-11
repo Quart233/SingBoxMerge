@@ -268,10 +268,16 @@ export class Profile {
       if (!from) continue;
       const members = (outbound as { outbounds?: unknown }).outbounds;
       if (Array.isArray(members)) {
+        const seenMembers = new Set<string>();
         for (const member of members) {
-          if (typeof member === "string") {
-            addEdge(from, member, "member");
+          if (typeof member !== "string") continue;
+          if (seenMembers.has(member)) {
+            throw new Error(
+              `Duplicate member tag: "${from}" lists "${member}" more than once`,
+            );
           }
+          seenMembers.add(member);
+          addEdge(from, member, "member");
         }
       }
       const detour = (outbound as { detour?: unknown }).detour;
