@@ -42,10 +42,19 @@ export interface RuleSetConfig {
   url: string;
 }
 
-// geosite/geoip 路由。只匹配 rule_set，动作是 outbound 名。
+// profile 路由。匹配 rule_set 和/或 domain_suffix，动作是 outbound 名。
 export interface RuleSetRoute {
-  rule_set: string[];
+  rule_set?: string[];
+  domain_suffix?: string[];
   outbound: string;
+}
+
+// DNS 分流。匹配 rule_set 和/或 domain_suffix，动作是 server tag。
+// 接在模板 dns.rules 后面。
+export interface DnsRule {
+  rule_set?: string[];
+  domain_suffix?: string[];
+  server: string;
 }
 
 interface ProfileConfig {
@@ -55,6 +64,7 @@ interface ProfileConfig {
   outbounds?: EndpointConfig[];
   rule_set?: RuleSetConfig[];
   rules?: RuleSetRoute[];
+  dnsRules?: DnsRule[];
   dnsHijack?: boolean;
 }
 
@@ -75,6 +85,7 @@ export class Profile {
   private endpoints: Endpoint[];
   private providers: Provider[];
   private ruleSets: RuleSetConfig[];
+  private dnsRules: DnsRule[];
   private dnsHijack: boolean;
   private cachedConfigs = new Map<SingBoxTarget, Template>();
 
@@ -86,12 +97,17 @@ export class Profile {
     dnsHijack: boolean,
     outbounds: EndpointConfig[],
     rules: RuleSetRoute[],
+    dnsRules: DnsRule[],
   ) {
     this.template = Profile.templateWithoutOutbounds(template);
     this.policies = policies.map((config) => new Policy(config));
     this.endpoints = outbounds.map((config) => new Endpoint(config));
     this.providers = providers;
     this.ruleSets = ruleSets;
+    this.dnsRules = dnsRules.map((rule) => ({
+      ...matchFields(rule),
+      server: rule.server,
+    }));
     this.dnsHijack = dnsHijack;
     // 模板的 rule_set 路由不采用。profile 的规则接在剩下的模板规则后面。
     this.rules = [
@@ -100,7 +116,7 @@ export class Profile {
         dnsHijack,
       ),
       ...rules.map((rule): Rule => ({
-        rule_set: rule.rule_set,
+        ...matchFields(rule),
         outbound: rule.outbound,
       })),
     ];
@@ -115,6 +131,7 @@ export class Profile {
     dnsHijack = false,
     outbounds: EndpointConfig[] = [],
     rules: RuleSetRoute[] = [],
+    dnsRules: DnsRule[] = [],
   ) {
     if (!template?.route) {
       throw new Error("Invalid template: missing route");
@@ -128,6 +145,7 @@ export class Profile {
       dnsHijack,
       outbounds,
       rules,
+      dnsRules,
     );
   }
 
@@ -153,12 +171,13 @@ export class Profile {
     const providers = await Promise.all(config.providers);
     return Profile.fromResolved(
       template,
-      config.policies ?? seedPolicies,
+      withSeedPolicies(config.policies ?? []),
       providers,
       config.rule_set ?? [],
       config.dnsHijack ?? false,
       config.outbounds ?? [],
       config.rules ?? [],
+      config.dnsRules ?? [],
     );
   }
 
@@ -466,41 +485,82 @@ export class Profile {
     return config;
   }
 
-  // 路由里的 rule_set 名必须是 profile 要下载的那些。DNS 规则不在这里。
+  // 路由和 profile 的 dns-rules 里的 rule_set 名必须是要下载的那些。
+  // 模板 DNS 规则不在这里。
   private validateRuleSetRefs(): void {
     const tags = new Set(this.ruleSets.map((ruleSet) => ruleSet.tag));
-    this.rules.forEach((rule, index) => {
-      ruleSetNames(rule.rule_set).forEach((name) => {
+    const check = (names: unknown, label: string) => {
+      ruleSetNames(names).forEach((name) => {
         if (tags.has(name)) return;
         throw new Error(
-          `Dangling rule_set reference: rule #${index} missing rule_set "${name}"`,
+          `Dangling rule_set reference: ${label} missing rule_set "${name}"`,
         );
       });
+    };
+    this.rules.forEach((rule, index) => {
+      check(rule.rule_set, `rule #${index}`);
+    });
+    this.dnsRules.forEach((rule, index) => {
+      check(rule.rule_set, `dns-rule #${index}`);
     });
   }
 
-  // dns-hijack 关闭时，proxyDns 和引用它的 DNS 规则一起去掉。
+  // 模板 dns.rules 保留。profile 的 dns-rules 接在后面。
+  // dns-hijack 关闭时，proxyDns 和引用它的 DNS 规则一起去掉，追加项同样丢掉。
   private dnsConfig(): unknown {
     const dns = this.template.dns;
-    if (
-      this.dnsHijack || dns == null || typeof dns !== "object" ||
-      Array.isArray(dns)
-    ) {
-      return dns;
+    if (dns == null || typeof dns !== "object" || Array.isArray(dns)) {
+      if (this.dnsRules.length === 0) return dns;
+      throw new Error("Invalid template: dns-rules require dns");
     }
+    const extra = this.keptDnsRules();
+    if (this.dnsHijack && extra.length === 0) return dns;
+
     const record = { ...(dns as Record<string, unknown>) };
-    if (Array.isArray(record.servers)) {
-      record.servers = record.servers.filter((server) =>
-        !hasTag(server, proxyDnsTag)
-      );
+    if (!this.dnsHijack) {
+      if (Array.isArray(record.servers)) {
+        record.servers = record.servers.filter((server) =>
+          !hasTag(server, proxyDnsTag)
+        );
+      }
+      if (Array.isArray(record.rules)) {
+        record.rules = record.rules.filter((rule) =>
+          !selectsServer(rule, proxyDnsTag)
+        );
+      }
+      if (record.final === proxyDnsTag) record.final = localDnsTag;
     }
-    if (Array.isArray(record.rules)) {
-      record.rules = record.rules.filter((rule) =>
-        !selectsServer(rule, proxyDnsTag)
-      );
+    if (extra.length > 0) {
+      if (record.rules != null && !Array.isArray(record.rules)) {
+        throw new Error("Invalid template: dns.rules must be an array");
+      }
+      const rules = Array.isArray(record.rules) ? record.rules : [];
+      record.rules = [
+        ...rules,
+        ...extra.map((rule) => ({
+          ...matchFields(rule),
+          server: rule.server,
+        })),
+      ];
     }
-    if (record.final === proxyDnsTag) record.final = localDnsTag;
+    this.validateDnsServers(record);
     return record;
+  }
+
+  private keptDnsRules(): DnsRule[] {
+    if (this.dnsHijack) return this.dnsRules;
+    return this.dnsRules.filter((rule) => !selectsServer(rule, proxyDnsTag));
+  }
+
+  private validateDnsServers(dns: Record<string, unknown>): void {
+    const tags = dnsServerTags(dns);
+    this.dnsRules.forEach((rule, index) => {
+      if (!this.dnsHijack && rule.server === proxyDnsTag) return;
+      if (tags.has(rule.server)) return;
+      throw new Error(
+        `Dangling DNS server: dns-rule #${index} missing server "${rule.server}"`,
+      );
+    });
   }
 
   public resetCache(): void {
@@ -586,8 +646,26 @@ function defaultHttpClient(
   return tag == null ? {} : { default_http_client: tag };
 }
 
+function withSeedPolicies(policies: PolicyConfig[]): PolicyConfig[] {
+  const tags = new Set(policies.map((policy) => policy.tag));
+  return [
+    ...policies,
+    ...seedPolicies.filter((seed) => !tags.has(seed.tag)),
+  ];
+}
+
 function withoutRuleSetRoutes(rules: Rule[]): Rule[] {
   return rules.filter((rule) => rule.rule_set == null);
+}
+
+function matchFields(rule: {
+  rule_set?: string[];
+  domain_suffix?: string[];
+}): { rule_set?: string[]; domain_suffix?: string[] } {
+  return {
+    ...(rule.rule_set == null ? {} : { rule_set: rule.rule_set }),
+    ...(rule.domain_suffix == null ? {} : { domain_suffix: rule.domain_suffix }),
+  };
 }
 
 function ruleSetNames(value: unknown): string[] {
@@ -623,4 +701,15 @@ function hasTag(value: unknown, tag: string): boolean {
 function selectsServer(value: unknown, server: string): boolean {
   return typeof value === "object" && value != null &&
     (value as { server?: unknown }).server === server;
+}
+
+function dnsServerTags(dns: Record<string, unknown>): Set<string> {
+  if (!Array.isArray(dns.servers)) return new Set();
+  return new Set(
+    dns.servers.flatMap((server) => {
+      if (typeof server !== "object" || server == null) return [];
+      const tag = (server as { tag?: unknown }).tag;
+      return typeof tag === "string" && tag !== "" ? [tag] : [];
+    }),
+  );
 }

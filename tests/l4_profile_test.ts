@@ -560,6 +560,196 @@ Deno.test("L4 generateConfig: dns-hijack keeps or drops the proxyDns pair", asyn
   assertEquals(source.dns.final, "proxyDns");
 });
 
+Deno.test("L4 generateConfig appends profile dns-rules after template dns rules", () => {
+  const template = sampleTemplate();
+  const source = {
+    ...template,
+    dns: {
+      servers: [
+        { tag: "localDns", type: "local" },
+        {
+          tag: "proxyDns",
+          type: "https",
+          server: "1.1.1.1",
+          detour: "default",
+        },
+      ],
+      rules: [
+        { clash_mode: "direct", server: "localDns" },
+        { clash_mode: "global", server: "proxyDns" },
+        { rule_set: "geosite-cn", server: "localDns" },
+      ],
+      final: "proxyDns",
+    },
+  };
+  const dnsRules = [
+    { rule_set: ["geosite-openai"], server: "proxyDns" },
+    { rule_set: ["geosite-apple"], server: "localDns" },
+  ];
+  const ruleSets = [
+    {
+      tag: "geosite-openai",
+      type: "remote",
+      format: "binary",
+      url: "https://example/openai.srs",
+    },
+    {
+      tag: "geosite-apple",
+      type: "remote",
+      format: "binary",
+      url: "https://example/apple.srs",
+    },
+  ];
+
+  const on = Profile.fromResolved(
+    source,
+    policies,
+    [],
+    ruleSets,
+    true,
+    [],
+    [],
+    dnsRules,
+  ).generateConfig();
+  assertEquals(on.dns, {
+    servers: source.dns.servers,
+    rules: [
+      { clash_mode: "direct", server: "localDns" },
+      { clash_mode: "global", server: "proxyDns" },
+      { rule_set: "geosite-cn", server: "localDns" },
+      ...dnsRules,
+    ],
+    final: "proxyDns",
+  });
+  assertEquals(source.dns.rules.length, 3);
+  assertEquals(source.dns.final, "proxyDns");
+
+  const off = Profile.fromResolved(
+    source,
+    policies,
+    [],
+    ruleSets,
+    false,
+    [],
+    [],
+    dnsRules,
+  ).generateConfig();
+  assertEquals(off.dns, {
+    servers: [{ tag: "localDns", type: "local" }],
+    rules: [
+      { clash_mode: "direct", server: "localDns" },
+      { rule_set: "geosite-cn", server: "localDns" },
+      { rule_set: ["geosite-apple"], server: "localDns" },
+    ],
+    final: "localDns",
+  });
+});
+
+Deno.test("L4 generateConfig appends domain_suffix rules from the profile", () => {
+  const template = sampleTemplate();
+  const source = {
+    ...template,
+    dns: {
+      servers: [{ tag: "localDns", type: "local" }],
+      rules: [{ clash_mode: "direct", server: "localDns" }],
+    },
+  };
+  const rules = [
+    { domain_suffix: ["deepseek.com"], outbound: "direct" },
+    {
+      rule_set: ["geosite-cn"],
+      domain_suffix: ["apple.com"],
+      outbound: "Cn",
+    },
+  ];
+  const config = Profile.fromResolved(
+    source,
+    policies,
+    [],
+    [{
+      tag: "geosite-cn",
+      type: "remote",
+      format: "binary",
+      url: "https://example/cn.srs",
+    }],
+    true,
+    [],
+    rules,
+    [{ domain_suffix: ["example.com"], server: "localDns" }],
+  ).generateConfig();
+  const tags = (config.outbounds as Array<{ tag: string }>).map((outbound) =>
+    outbound.tag
+  );
+
+  assertEquals(config.route.rules.slice(-2), rules);
+  assertEquals(config.dns, {
+    servers: source.dns.servers,
+    rules: [
+      { clash_mode: "direct", server: "localDns" },
+      { domain_suffix: ["example.com"], server: "localDns" },
+    ],
+  });
+  assertEquals(tags.includes("Cn"), true);
+  assertEquals(source.dns.rules.length, 1);
+});
+
+Deno.test("L4 generateConfig: dangling profile dns-rule throws", () => {
+  const ruleSet = {
+    tag: "geosite-cn",
+    type: "remote",
+    format: "binary",
+    url: "https://example/cn.srs",
+  };
+  const missingSet = Profile.fromResolved(
+    sampleTemplate(),
+    policies,
+    [],
+    [],
+    true,
+    [],
+    [],
+    [{ rule_set: ["geosite-missing"], server: "localDns" }],
+  );
+  assertThrows(
+    () => missingSet.generateConfig(),
+    Error,
+    'dns-rule #0 missing rule_set "geosite-missing"',
+  );
+
+  const missingServer = Profile.fromResolved(
+    sampleTemplate(),
+    policies,
+    [],
+    [ruleSet],
+    true,
+    [],
+    [],
+    [{ rule_set: ["geosite-cn"], server: "nope" }],
+  );
+  assertThrows(
+    () => missingServer.generateConfig(),
+    Error,
+    'dns-rule #0 missing server "nope"',
+  );
+
+  const { dns: _dns, ...withoutDns } = sampleTemplate();
+  const missingDns = Profile.fromResolved(
+    withoutDns,
+    policies,
+    [],
+    [ruleSet],
+    false,
+    [],
+    [],
+    [{ rule_set: ["geosite-cn"], server: "proxyDns" }],
+  );
+  assertThrows(
+    () => missingDns.generateConfig(),
+    Error,
+    "dns-rules require dns",
+  );
+});
+
 Deno.test("L4 validateOutboundGraph: dangling inbound detour throws", async () => {
   const template = sampleTemplate();
   template.inbounds = [{ tag: "mixed-in", type: "mixed", detour: "ghost" }];

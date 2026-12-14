@@ -7,8 +7,15 @@ import {
   type EndpointConfig,
   EndpointType,
   outboundTag,
+  type PolicyConfig,
+  PolicyType,
 } from "../outbounds/mod.ts";
-import { Profile, type RuleSetConfig, type RuleSetRoute } from "./profile.ts";
+import {
+  Profile,
+  type DnsRule,
+  type RuleSetConfig,
+  type RuleSetRoute,
+} from "./profile.ts";
 import {
   assembleProvider,
   type ProviderSpec,
@@ -23,7 +30,9 @@ export interface ProfileSpec {
   outbounds: EndpointConfig[];
   rule_set: RuleSetConfig[];
   rules: RuleSetRoute[];
+  dnsRules: DnsRule[];
   dnsHijack: boolean;
+  policies: PolicyConfig[];
   providers: ProviderSpec[];
 }
 
@@ -82,6 +91,49 @@ function asEndpointType(value: unknown, index: number): EndpointType {
   }
 }
 
+function asPolicyType(value: unknown, index: number): PolicyType {
+  switch (value) {
+    case PolicyType.Direct:
+    case PolicyType.Block:
+      return value;
+    default:
+      throw new Error(
+        `Invalid policy at index ${index}: only direct and block are allowed`,
+      );
+  }
+}
+
+function asPolicies(raw: unknown): PolicyConfig[] {
+  if (raw == null) return [];
+  if (!Array.isArray(raw)) {
+    throw new Error("Invalid policies: expected an array");
+  }
+  const policies = raw.map((item, index) => {
+    const record = asRecord(item, `Invalid policy at index ${index}`);
+    if ("outbounds" in record) {
+      throw new Error(
+        `Invalid policy at index ${index}: members are not dial fields`,
+      );
+    }
+    const tag = record.tag;
+    if (typeof tag !== "string" || tag === "") {
+      throw new Error(`Invalid policy at index ${index}: missing tag`);
+    }
+    return {
+      ...record,
+      type: asPolicyType(record.type, index),
+      tag: outboundTag(tag),
+    };
+  });
+  const duplicate = policies.map((policy) => policy.tag).find((tag, index, tags) =>
+    tags.indexOf(tag) !== index
+  );
+  if (duplicate) {
+    throw new Error(`Invalid policies: duplicate tag ${duplicate}`);
+  }
+  return policies;
+}
+
 function asOutbounds(raw: unknown): EndpointConfig[] {
   if (raw == null) return [];
   if (!Array.isArray(raw)) {
@@ -125,17 +177,55 @@ function asRuleSets(raw: unknown): RuleSetConfig[] {
   });
 }
 
-function asRuleSetNames(value: unknown, index: number): string[] {
+function asStringList(
+  value: unknown,
+  index: number,
+  kind: string,
+  field: string,
+): string[] {
   const names = typeof value === "string" ? [value] : value;
   if (!Array.isArray(names) || names.length === 0) {
-    throw new Error(`Invalid rule at index ${index}: missing rule_set`);
+    throw new Error(`Invalid ${kind} at index ${index}: missing ${field}`);
   }
   return names.map((name) => {
     if (typeof name !== "string" || name === "") {
-      throw new Error(`Invalid rule at index ${index}: missing rule_set`);
+      throw new Error(`Invalid ${kind} at index ${index}: missing ${field}`);
     }
     return name;
   });
+}
+
+function optionalList(
+  value: unknown,
+  index: number,
+  kind: string,
+  field: string,
+): string[] | undefined {
+  if (value == null) return undefined;
+  return asStringList(value, index, kind, field);
+}
+
+function asMatch(
+  record: Record<string, unknown>,
+  index: number,
+  kind: string,
+): { rule_set?: string[]; domain_suffix?: string[] } {
+  const rule_set = optionalList(record.rule_set, index, kind, "rule_set");
+  const domain_suffix = optionalList(
+    record.domain_suffix,
+    index,
+    kind,
+    "domain_suffix",
+  );
+  if (rule_set == null && domain_suffix == null) {
+    throw new Error(
+      `Invalid ${kind} at index ${index}: missing rule_set or domain_suffix`,
+    );
+  }
+  return {
+    ...(rule_set == null ? {} : { rule_set }),
+    ...(domain_suffix == null ? {} : { domain_suffix }),
+  };
 }
 
 function asRules(raw: unknown): RuleSetRoute[] {
@@ -146,11 +236,11 @@ function asRules(raw: unknown): RuleSetRoute[] {
   return raw.map((item, index) => {
     const record = asRecord(item, `Invalid rule at index ${index}`);
     const extra = Object.keys(record).filter((key) =>
-      key !== "rule_set" && key !== "outbound"
+      key !== "rule_set" && key !== "domain_suffix" && key !== "outbound"
     );
     if (extra.length > 0) {
       throw new Error(
-        `Invalid rule at index ${index}: only rule_set and outbound are allowed`,
+        `Invalid rule at index ${index}: only rule_set, domain_suffix, and outbound are allowed`,
       );
     }
     const outbound = record.outbound;
@@ -158,8 +248,34 @@ function asRules(raw: unknown): RuleSetRoute[] {
       throw new Error(`Invalid rule at index ${index}: missing outbound`);
     }
     return {
-      rule_set: asRuleSetNames(record.rule_set, index),
+      ...asMatch(record, index, "rule"),
       outbound,
+    };
+  });
+}
+
+function asDnsRules(raw: unknown): DnsRule[] {
+  if (raw == null) return [];
+  if (!Array.isArray(raw)) {
+    throw new Error("Invalid dns-rules: expected an array");
+  }
+  return raw.map((item, index) => {
+    const record = asRecord(item, `Invalid dns-rule at index ${index}`);
+    const extra = Object.keys(record).filter((key) =>
+      key !== "rule_set" && key !== "domain_suffix" && key !== "server"
+    );
+    if (extra.length > 0) {
+      throw new Error(
+        `Invalid dns-rule at index ${index}: only rule_set, domain_suffix, and server are allowed`,
+      );
+    }
+    const server = record.server;
+    if (typeof server !== "string" || server === "") {
+      throw new Error(`Invalid dns-rule at index ${index}: missing server`);
+    }
+    return {
+      ...asMatch(record, index, "dns-rule"),
+      server,
     };
   });
 }
@@ -217,7 +333,9 @@ function profileSpec(
     outbounds: asOutbounds(document.outbounds),
     rule_set: asRuleSets(document.rule_set),
     rules: asRules(profile.rules),
+    dnsRules: asDnsRules(profile["dns-rules"]),
     dnsHijack: asDnsHijack(profile["dns-hijack"]),
+    policies: asPolicies(profile.policies),
     providers: asProviders(document.providers),
   };
 }
@@ -279,7 +397,9 @@ function createProfile(
     outbounds: spec.outbounds,
     rule_set: spec.rule_set,
     rules: spec.rules,
+    dnsRules: spec.dnsRules,
     dnsHijack: spec.dnsHijack,
+    policies: spec.policies,
     providers,
   });
 }

@@ -36,7 +36,8 @@ JSON 订阅里的节点已经是端点，原样保留，不再按协议重写。
 ## 合并规则
 
 1. 配置文件顶层的端点按 tag 保留。模板不读 `outbounds`，也不改模板对象。
-2. 缺少的 `direct`、`block` 从种子策略补上。
+2. profile 的 `policies` 是 `direct` 或 `block`，可带拨号字段。缺少的 `direct`、
+   `block` 从种子策略补上。这些 tag 已存在，不再按第 3 条生成 `selector`。
 3. 规则里点到、且还不存在的 outbound 名，生成 `selector`。成员先是
    `default`，再是固定地区组。同一地区的多个订阅源并成一组。 地区组不加
    `default`：`default` 已以地区组为成员，再引用会成环。
@@ -52,8 +53,13 @@ JSON 订阅里的节点已经是端点，原样保留，不再按协议重写。
    `proxyDns`。为假或省略时不插入，并去掉 `proxyDns` 及指向它的 DNS
    规则；`dns.final` 若是 `proxyDns` 则改成 `localDns`。
 9. 模板路由里带 `rule_set` 的规则丢掉，不和 profile 按 tag 合并。profile 的
-   `rules` 整段接在剩下的模板规则后面，先后就是最终顺序。每项只有 `rule_set` 和
-   `outbound`。这些 outbound 名仍按第 3 条处理。DNS 里的 `rule_set` 不在此列。
+   `rules` 整段接在剩下的模板规则后面，先后就是最终顺序。每项有 `outbound`，以及
+   `rule_set`、`domain_suffix` 至少一项，两项可以同时写。这些 outbound 名仍按第 3
+   条处理。模板 DNS 规则不按本条丢掉；profile 的 DNS 分流见第 10 条。
+10. profile 的 `dns-rules` 接在模板 `dns.rules` 后面，不替换模板规则。每项有
+    `server`，以及 `rule_set`、`domain_suffix` 至少一项。有 `rule_set` 时名字必须在顶层
+    `rule_set` 里，`server` 必须是留下的 DNS server。`dns-hijack` 为假时，指向
+    `proxyDns` 的追加项一并丢掉，不算悬空。
 
 地区分组由 Provider 的 `prefix()` 决定，组名就是这个前缀，不带订阅源名：
 
@@ -97,13 +103,17 @@ deno run --allow-read --allow-net main.ts server -p 3000 -l 127.0.0.1
 `providers`、`rule_set` 和 `outbounds`。现有 profile 是
 `tproxy`、`socks5`、`mobile`，只表示接入形态。这三项不写进 profile，各 profile
 直接复用。`template` 是模板；不带路径的文件名从 `templates/` 找。`dns-hijack`
-是布尔，省略等于 `false`。`providers` 的键是订阅名。`prefix`
+是布尔，省略等于 `false`。`dns-rules` 是追加的 DNS 分流，每项有 `server`，以及 `rule_set`、
+`domain_suffix` 至少一项，接在模板 `dns.rules` 后面。省略等于不追加。`dns-hijack`
+为假时，指向 `proxyDns` 的项丢掉。`policies` 写在 profile 里，只收 `direct` 和
+`block`，可带拨号字段。socks5 的 `DoH` 是 `direct`，`domain_resolver` 为
+`DNSPod`。`providers` 的键是订阅名。`prefix`
 指定分组策略：`Region` 用国名，`RegExp` 用国旗。组名就是这个前缀；节点 tag
 里的前缀换成订阅源名。`type` 是 `base64` 或 `json`，`upstream` 是订阅
 URL。`outbounds` 是端点 JSON，按 tag 写进生成结果，并作为 `default`
 的成员排在地区组前面。不从模板读。`rule_set` 每项要有
-`tag`、`type`、`format`、`url`；不要写 `download_detour` 或 `http_client`，生成时按版本策略填。`rules` 是 geosite/geoip 路由，每项只有 `rule_set` 和
-`outbound`。模板里的同类规则会丢掉，这些规则再整段接在模板规则后面。
+`tag`、`type`、`format`、`url`；不要写 `download_detour` 或 `http_client`，生成时按版本策略填。`rules` 是路由，每项有 `outbound`，以及 `rule_set`、`domain_suffix` 至少一项。模板里带
+`rule_set` 的规则会丢掉，这些规则再整段接在模板规则后面。
 
 `generate` 把 JSON 打到 stdout。`server` 启动时拉一次订阅，按路径返回对应
 profile，例如 `/tproxy`。对不上的路径返回 404。 每个请求按 Nginx
@@ -179,10 +189,11 @@ Profile 里补。
 ### 新接入形态
 
 在 `templates/` 加一份模板，在 `profile.yaml` 加一个 profile 名，写上
-`template`、`dns-hijack` 和 `rules`。不带路径的文件名从 `templates/`
+`template`、`dns-hijack` 和 `rules`。要追加 DNS 分流再写 `dns-rules`。要带拨号字段的
+`direct` 或 `block` 再写 `policies`。不带路径的文件名从 `templates/`
 找。`providers`、`rule_set`、`outbounds` 留在文件顶层，各 profile 共用，不要写进
 profile。
 
 模板只放 inbound、DNS 和接入相关的路由。不要写出站；非空的 `outbounds`
 会直接失败。模板里的 `rule_set` 路由、`type: logical` 规则和 `route.final`
-不会被采用。
+不会被采用。模板 `dns.rules` 会保留，`dns-rules` 接在后面。

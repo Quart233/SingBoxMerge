@@ -10,6 +10,7 @@ import {
   parseProfile,
   parseProfiles,
 } from "../profiles/config.ts";
+import { outboundTag, PolicyType } from "../outbounds/mod.ts";
 import { SingBoxTarget } from "../profiles/target.ts";
 import { Strategy, UpstreamType } from "../providers/mod.ts";
 import { sampleNodes, sampleTemplate, writeJsonFixture } from "./helpers.ts";
@@ -39,10 +40,10 @@ Deno.test("L4 parseProfile: strategies, types, and profile outbounds", async () 
     rule_set: ["geoip-cn"],
     outbound: "direct",
   });
-  assertEquals(spec.rules.at(-1), {
-    rule_set: ["geosite-bybit"],
-    outbound: "Bybit",
-  });
+  assertEquals(
+    spec.rules.some((rule) => rule.rule_set?.includes("geosite-bybit")),
+    true,
+  );
   assertEquals(
     spec.providers.map((provider) => provider.name),
     ["daniu", "facmeta"],
@@ -66,13 +67,18 @@ Deno.test("L4 parseProfile: strategies, types, and profile outbounds", async () 
   const socks5 = parseProfile(text, "socks5");
   assertEquals(socks5.template, "socks5.json");
   assertEquals(socks5.dnsHijack, false);
+  assertEquals(socks5.policies, [{
+    type: PolicyType.Direct,
+    tag: outboundTag("DoH"),
+    domain_resolver: "DNSPod",
+  }]);
   assertEquals(socks5.outbounds[0]?.tag, "localhost");
   assertEquals(socks5.rules[0], {
     rule_set: ["geosite-cn", "geosite-apple"],
     outbound: "DoH",
   });
   assertEquals(
-    socks5.rules.some((rule) => rule.rule_set.includes("geoip-cn")),
+    socks5.rules.some((rule) => rule.rule_set?.includes("geoip-cn")),
     false,
   );
 
@@ -182,11 +188,11 @@ lab:
   template: tproxy.json
   rules:
     - rule_set: geosite-cn
-      domain_suffix: [example.com]
+      ip_cidr: [1.1.1.1]
       outbound: direct
 `),
     Error,
-    "only rule_set and outbound are allowed",
+    "only rule_set, domain_suffix, and outbound are allowed",
   );
   assertThrows(
     () =>
@@ -197,7 +203,7 @@ lab:
     - outbound: direct
 `),
     Error,
-    "missing rule_set",
+    "missing rule_set or domain_suffix",
   );
   assertThrows(
     () =>
@@ -213,6 +219,139 @@ lab:
     Error,
     "outbounds, rule_set, and providers are file-level",
   );
+  assertThrows(
+    () =>
+      parseProfile(`
+lab:
+  template: tproxy.json
+  dns-rules:
+    - rule_set: geosite-cn
+      outbound: direct
+`),
+    Error,
+    "only rule_set, domain_suffix, and server are allowed",
+  );
+  assertThrows(
+    () =>
+      parseProfile(`
+lab:
+  template: tproxy.json
+  dns-rules:
+    - rule_set: geosite-cn
+`),
+    Error,
+    "missing server",
+  );
+  assertThrows(
+    () =>
+      parseProfile(`
+lab:
+  template: tproxy.json
+  dns-rules: geosite-cn
+`),
+    Error,
+    "Invalid dns-rules: expected an array",
+  );
+  assertThrows(
+    () =>
+      parseProfile(`
+lab:
+  template: tproxy.json
+  policies:
+    - type: selector
+      tag: DoH
+`),
+    Error,
+    "only direct and block are allowed",
+  );
+  assertThrows(
+    () =>
+      parseProfile(`
+lab:
+  template: tproxy.json
+  policies:
+    - type: direct
+      tag: DoH
+      outbounds: [direct]
+`),
+    Error,
+    "members are not dial fields",
+  );
+});
+
+Deno.test("L4 parseProfile: dns-rules are rule_set and server", () => {
+  const spec = parseProfile(`
+lab:
+  template: tproxy.json
+  dns-rules:
+    - rule_set: geosite-openai
+      server: proxyDns
+`);
+  assertEquals(spec.dnsRules, [{
+    rule_set: ["geosite-openai"],
+    server: "proxyDns",
+  }]);
+});
+
+Deno.test("L4 parseProfile: domain_suffix is a matcher", () => {
+  const spec = parseProfile(`
+lab:
+  template: tproxy.json
+  rules:
+    - domain_suffix: deepseek.com
+      outbound: direct
+    - rule_set: [geosite-cn]
+      domain_suffix: [apple.com]
+      outbound: Cn
+  dns-rules:
+    - domain_suffix: [example.com]
+      server: localDns
+`);
+  assertEquals(spec.rules, [
+    { domain_suffix: ["deepseek.com"], outbound: "direct" },
+    {
+      rule_set: ["geosite-cn"],
+      domain_suffix: ["apple.com"],
+      outbound: "Cn",
+    },
+  ]);
+  assertEquals(spec.dnsRules, [{
+    domain_suffix: ["example.com"],
+    server: "localDns",
+  }]);
+});
+
+Deno.test("L4 loadProfile keeps DoH as a dial policy", async () => {
+  const dir = await Deno.makeTempDir();
+  const template = await writeJsonFixture(dir, "tpl.json", sampleTemplate());
+  const config = `${dir}/profile.yaml`;
+  await Deno.writeTextFile(
+    config,
+    stringify({
+      lab: {
+        template,
+        policies: [{
+          type: "direct",
+          tag: "DoH",
+          domain_resolver: "DNSPod",
+        }],
+        rules: [{ domain_suffix: ["deno.com"], outbound: "DoH" }],
+      },
+    }),
+  );
+
+  const generated = (await loadProfile(config)).generateConfig();
+  const outbounds = generated.outbounds as Array<Record<string, unknown>>;
+  assertEquals(
+    outbounds.find((outbound) => outbound.tag === "DoH"),
+    {
+      type: PolicyType.Direct,
+      tag: "DoH",
+      domain_resolver: "DNSPod",
+    },
+  );
+  assertEquals(outbounds.some((outbound) => outbound.tag === "direct"), true);
+  assertEquals(outbounds.some((outbound) => outbound.tag === "block"), true);
 });
 
 Deno.test("L4 loadProfile: assembles providers by strategy and type", async () => {

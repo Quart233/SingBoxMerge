@@ -81,6 +81,13 @@ outbounds: [ # JSON Schema
 tproxy: # [profile]
   template: tproxy.json
   dns-hijack: true
+  dns-rules:
+    - domain_suffix: [deepseek.com, tencent.com]
+      server: localDns
+    - domain_suffix: [wiwide.com, wiwide.net, starbucks.com.cn]
+      server: localDns
+    - domain_suffix: [pagead2.googlesyndication.com]
+      server: localDns
   rules:
     - rule_set: [geoip-cn]
       outbound: direct
@@ -96,10 +103,27 @@ tproxy: # [profile]
       outbound: Twitter
     - rule_set: [geosite-bybit]
       outbound: Bybit
+    - domain_suffix: [deepseek.com]
+      outbound: direct
+    - domain_suffix: [wiwide.com, wiwide.net, starbucks.com.cn]
+      outbound: direct
+    - domain_suffix: [pagead2.googlesyndication.com]
+      outbound: block
 
 socks5: # [profile]
   template: socks5.json
   dns-hijack: false
+  policies:
+    - type: direct
+      tag: DoH
+      domain_resolver: DNSPod
+  dns-rules:
+    - domain_suffix: [coinglass.com, velo.xyz]
+      server: localDns
+    - domain_suffix: [nixos.org, deno.com]
+      server: localDns
+    - domain_suffix: [pagead2.googlesyndication.com]
+      server: localDns
   rules:
     - rule_set: [geosite-cn, geosite-apple]
       outbound: DoH
@@ -113,10 +137,19 @@ socks5: # [profile]
       outbound: Twitter
     - rule_set: [geosite-bybit]
       outbound: Bybit
+    - domain_suffix: [coinglass.com, velo.xyz]
+      outbound: DoH
+    - domain_suffix: [nixos.org, deno.com]
+      outbound: DoH
+    - domain_suffix: [pagead2.googlesyndication.com]
+      outbound: block
 
 mobile: # [profile]
   template: mobile.json
   dns-hijack: true
+  dns-rules:
+    - domain_suffix: [pagead2.googlesyndication.com]
+      server: localDns
   rules:
     - rule_set: [geosite-spotify]
       outbound: Spotify
@@ -128,3 +161,5 @@ mobile: # [profile]
       outbound: Twitter
     - rule_set: [geosite-bybit]
       outbound: Bybit
+    - domain_suffix: [pagead2.googlesyndication.com]
+      outbound: block
