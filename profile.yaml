@@ -113,7 +113,7 @@ tproxy: # [profile]
 socks5: # [profile]
   template: socks5.json
   dns-hijack: false
-  policies:
+  policies: # 不劫持 DNS。远端端点自己解析；direct 在拨号时解析
     - type: direct
       tag: DoH
       domain_resolver: DNSPod

@@ -51,7 +51,9 @@ JSON 订阅里的节点已经是端点，原样保留，不再按协议重写。
    为真时，在开头的 action 规则（如 `sniff`）之后插入一条：端口 53 或协议
    `dns`，动作 `hijack-dns`，并保留模板里的
    `proxyDns`。为假或省略时不插入，并去掉 `proxyDns` 及指向它的 DNS
-   规则；`dns.final` 若是 `proxyDns` 则改成 `localDns`。
+   规则；`dns.final` 若是 `proxyDns` 则改成 `localDns`。为真时先本地解析，再按
+   `route.rules` 选 outbound。为假时先按域名路由，目标域名交给选出的远端端点解析；
+   `direct` 没有远端端点，要自己解析就在 `policies` 上写 `domain_resolver`。
 9. 模板路由里带 `rule_set` 的规则丢掉，不和 profile 按 tag 合并。profile 的
    `rules` 整段接在剩下的模板规则后面，先后就是最终顺序。每项有 `outbound`，以及
    `rule_set`、`domain_suffix` 至少一项，两项可以同时写。这些 outbound 名仍按第 3
@@ -105,9 +107,10 @@ deno run --allow-read --allow-net main.ts server -p 3000 -l 127.0.0.1
 直接复用。`template` 是模板；不带路径的文件名从 `templates/` 找。`dns-hijack`
 是布尔，省略等于 `false`。`dns-rules` 是追加的 DNS 分流，每项有 `server`，以及 `rule_set`、
 `domain_suffix` 至少一项，接在模板 `dns.rules` 后面。省略等于不追加。`dns-hijack`
-为假时，指向 `proxyDns` 的项丢掉。`policies` 写在 profile 里，只收 `direct` 和
-`block`，可带拨号字段。socks5 的 `DoH` 是 `direct`，`domain_resolver` 为
-`DNSPod`。`providers` 的键是订阅名。`prefix`
+为假时，指向 `proxyDns` 的项丢掉。tproxy 和 mobile 打开劫持，先本地解析再选出口。
+socks5 关掉劫持，先按域名选出口，再把域名交给远端端点解析。`DoH` 是 `direct`，没有远端
+端点，所以拨号字段是 `domain_resolver: DNSPod`。`policies` 写在 profile 里，只收
+`direct` 和 `block`。`providers` 的键是订阅名。`prefix`
 指定分组策略：`Region` 用国名，`RegExp` 用国旗。组名就是这个前缀；节点 tag
 里的前缀换成订阅源名。`type` 是 `base64` 或 `json`，`upstream` 是订阅
 URL。`outbounds` 是端点 JSON，按 tag 写进生成结果，并作为 `default`
@@ -155,6 +158,8 @@ URL 填进 `upstream` 即可。
    `urltest`，用来看该源的可用性，不接入 `default` 或规则组。
 3. **接入形态**：Profile 套上模板。模板只带 inbound、DNS
    和接入相关的路由。出站、默认出口、`rule_set` 和 profile 的路由由程序写入。
+   `dns-hijack` 为真时先本地解析，再按路由选 outbound。为假时先按域名路由，解析交给选出的
+   远端端点；`direct` 用 `domain_resolver`。
 
 现有实现是四种协议、`Region` 与 `RegExp` 两种分组、`tproxy` / `socks5` /
 `mobile` 三种模板。
