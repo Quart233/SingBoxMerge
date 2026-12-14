@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=./profile.schema.yaml
 providers:
   daniu:
     prefix: Region

@@ -2,7 +2,8 @@ import { Buffer } from "node:buffer";
 import { pathToFileURL } from "node:url";
 
 import { assertEquals, assertThrows } from "jsr:@std/assert";
-import { stringify } from "jsr:@std/yaml";
+import { parse, stringify } from "jsr:@std/yaml";
+import { Ajv } from "npm:ajv@8";
 
 import {
   loadProfile,
@@ -14,6 +15,30 @@ import { outboundTag, PolicyType } from "../outbounds/mod.ts";
 import { SingBoxTarget } from "../profiles/target.ts";
 import { Strategy, UpstreamType } from "../providers/mod.ts";
 import { sampleNodes, sampleTemplate, writeJsonFixture } from "./helpers.ts";
+
+function profileSchema() {
+  const schema = parse(
+    Deno.readTextFileSync(new URL("../profile.schema.yaml", import.meta.url)),
+  );
+  const ajv = new Ajv({ allErrors: true, strict: false });
+  ajv.addFormat("uri", {
+    type: "string",
+    validate: (value: string) => URL.canParse(value),
+  });
+  return ajv.compile(schema as object);
+}
+
+Deno.test("L4 profile.yaml matches profile.schema.yaml", () => {
+  const validate = profileSchema();
+  const document = parse(
+    Deno.readTextFileSync(new URL("../profile.yaml", import.meta.url)),
+  );
+  assertEquals(validate(document), true, JSON.stringify(validate.errors));
+  assertEquals(
+    validate({ lab: { template: "a.json", outbounds: [] } }),
+    false,
+  );
+});
 
 Deno.test("L4 parseProfile: strategies, types, and profile outbounds", async () => {
   const text = await Deno.readTextFile(
