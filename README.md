@@ -100,7 +100,7 @@ URL 填进 `upstream` 即可。读正文在链外面：拿到正文或抛错，�
 | ---- | -------------------------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
 | 转换 | `{正文} Parser {端点}`                             | 认识的 JSON `type` 原样保留，URI 按 scheme 分派。认不出的丢掉。                                                                                                                                                                                 |
 | 分组 | `{端点} Provider {地区组}`                         | `prefix()` 决定组名，节点 tag 里的前缀换成订阅源名。每个订阅源再有一个同名 `urltest`，用来看该源的可用性，不接入 `default` 或规则组。                                                                                                            |
-| 接入 | `{模板, 端点, 策略, profile} Profile {配置}`       | 模板只带 inbound、DNS 和接入相关的路由。出站、默认出口、`rule_set` 和 profile 的路由由程序写入。`dns-hijack` 为真时先本地解析，再按路由选 outbound。为假时先按域名路由，解析交给选出的远端端点；`direct` 用 `domain_resolver`。`local-dns` 只替换模板里 `localDns` 的 `server`。这些是这一层的合取项。 |
+| 接入 | `{模板, 端点, 策略, profile} Profile {配置}`       | 模板只带 inbound、DNS 和接入相关的路由。出站、默认出口、`rule_set` 和 profile 的路由由程序写入。`dns-hijack` 为真时先本地解析，再按路由选 outbound。为假时先按域名路由，解析交给选出的远端端点；`direct` 用 `domain_resolver`。`local-dns` 用 scheme 指定 `localDns` 的 type 和 server，不沿用模板里的 type。这些是这一层的合取项。 |
 
 现有实现是四种协议、`Region` 与 `RegExp` 两种分组、`tproxy` / `socks5` /
 `mobile` 三种模板。
@@ -136,7 +136,8 @@ Profile 里补。
 
 在 `templates/` 加一份模板，在 `profile.yaml` 加一个 profile 名，写上
 `template`、`dns-hijack` 和 `rules`。要追加 DNS 分流再写 `dns-rules`。要换
-`localDns` 的地址再写 `local-dns`，只改这项的 `server`。要带拨号字段的
+`localDns` 再写 `local-dns`。scheme 就是 type，例如 `udp://223.5.5.5`、
+`https://223.5.5.5/dns-query`。也认 `tcp`、`tls`、`quic`、`h3`。要带拨号字段的
 `direct` 或 `block` 再写 `policies`。不带路径的文件名从 `templates/`
 找。`providers`、`rule_set`、`outbounds` 留在文件顶层，各 profile 共用，不要写进
 profile。
@@ -144,5 +145,6 @@ profile。
 模板只放 inbound、DNS 和接入相关的路由。不要写出站；非空的 `outbounds`
 会直接失败。模板里的 `rule_set` 路由、`type: logical` 规则和 `route.final`
 不会被采用。模板 `dns.rules` 会保留，`dns-rules` 接在后面。
-`local-dns` 不改类型、detour、`dns.rules` 和 `default_domain_resolver`。模板没有
-`localDns`，或这项没有 `server`，生成失败。不写则保持模板里的地址。
+`local-dns` 改这项的 type 和 server，不沿用模板里的 type。端口和 path 只在 URL 里写了才带上。
+detour、`dns.rules` 和 `default_domain_resolver` 留在模板。模板上的 tls、headers 不保留。
+scheme 不认识，解析失败。模板没有 `localDns`，生成失败。不写则保持模板。

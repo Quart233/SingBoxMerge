@@ -10,7 +10,7 @@ import {
   outboundTag,
   PolicyType,
 } from "../outbounds/mod.ts";
-import { Profile } from "../profiles/profile.ts";
+import { DnsServerType, Profile } from "../profiles/profile.ts";
 import { SingBoxTarget } from "../profiles/target.ts";
 import { Region } from "../providers/region.ts";
 import {
@@ -693,7 +693,7 @@ Deno.test("L4 generateConfig appends domain_suffix rules from the profile", () =
   assertEquals(source.dns.rules.length, 1);
 });
 
-Deno.test("L4 generateConfig replaces only the localDns server address", () => {
+Deno.test("L4 generateConfig: local-dns scheme sets type, not the template", () => {
   const template = sampleTemplate();
   const source = {
     ...template,
@@ -704,6 +704,10 @@ Deno.test("L4 generateConfig replaces only the localDns server address", () => {
           type: "https",
           server: "120.53.53.53",
           server_port: 443,
+          path: "/dns-query",
+          headers: { accept: "application/dns-json" },
+          tls: { server_name: "doh.pub" },
+          detour: "direct",
         },
         {
           tag: "proxyDns",
@@ -724,7 +728,7 @@ Deno.test("L4 generateConfig replaces only the localDns server address", () => {
       default_domain_resolver: "localDns",
     },
   };
-  const config = Profile.fromResolved(
+  const udp = Profile.fromResolved(
     source,
     policies,
     [],
@@ -733,16 +737,16 @@ Deno.test("L4 generateConfig replaces only the localDns server address", () => {
     [],
     [],
     [],
-    "223.5.5.5",
+    { type: DnsServerType.Udp, server: "223.5.5.5" },
   ).generateConfig();
 
-  assertEquals(config.dns, {
+  assertEquals(udp.dns, {
     servers: [
       {
         tag: "localDns",
-        type: "https",
+        detour: "direct",
+        type: "udp",
         server: "223.5.5.5",
-        server_port: 443,
       },
       {
         tag: "proxyDns",
@@ -755,8 +759,37 @@ Deno.test("L4 generateConfig replaces only the localDns server address", () => {
     final: "proxyDns",
     strategy: "ipv4_only",
   });
-  assertEquals(config.route.default_domain_resolver, "localDns");
+  assertEquals(udp.route.default_domain_resolver, "localDns");
+  assertEquals(source.dns.servers[0]?.type, "https");
   assertEquals(source.dns.servers[0]?.server, "120.53.53.53");
+
+  const https = Profile.fromResolved(
+    source,
+    policies,
+    [],
+    [],
+    true,
+    [],
+    [],
+    [],
+    {
+      type: DnsServerType.Https,
+      server: "223.5.5.5",
+      serverPort: 8443,
+      path: "/dns-query",
+    },
+  ).generateConfig();
+  assertEquals(
+    (https.dns as { servers: unknown[] }).servers[0],
+    {
+      tag: "localDns",
+      detour: "direct",
+      type: "https",
+      server: "223.5.5.5",
+      server_port: 8443,
+      path: "/dns-query",
+    },
+  );
 });
 
 Deno.test("L4 generateConfig: local-dns still applies when dns-hijack is off", () => {
@@ -789,11 +822,11 @@ Deno.test("L4 generateConfig: local-dns still applies when dns-hijack is off", (
     [],
     [],
     [{ domain_suffix: ["example.com"], server: "localDns" }],
-    "223.5.5.5",
+    { type: DnsServerType.Udp, server: "223.5.5.5" },
   ).generateConfig();
 
   assertEquals(config.dns, {
-    servers: [{ tag: "localDns", type: "https", server: "223.5.5.5" }],
+    servers: [{ tag: "localDns", type: "udp", server: "223.5.5.5" }],
     rules: [
       { clash_mode: "direct", server: "localDns" },
       { domain_suffix: ["example.com"], server: "localDns" },
@@ -803,7 +836,7 @@ Deno.test("L4 generateConfig: local-dns still applies when dns-hijack is off", (
   assertEquals(source.dns.servers[0]?.server, "120.53.53.53");
 });
 
-Deno.test("L4 generateConfig: local-dns requires an addressable localDns", () => {
+Deno.test("L4 generateConfig: local-dns requires the localDns tag", () => {
   const missing = Profile.fromResolved(
     {
       ...sampleTemplate(),
@@ -816,7 +849,7 @@ Deno.test("L4 generateConfig: local-dns requires an addressable localDns", () =>
     [],
     [],
     [],
-    "223.5.5.5",
+    { type: DnsServerType.Udp, server: "223.5.5.5" },
   );
   assertThrows(
     () => missing.generateConfig(),
@@ -833,12 +866,11 @@ Deno.test("L4 generateConfig: local-dns requires an addressable localDns", () =>
     [],
     [],
     [],
-    "223.5.5.5",
-  );
-  assertThrows(
-    () => local.generateConfig(),
-    Error,
-    "localDns has no server",
+    { type: DnsServerType.Udp, server: "223.5.5.5" },
+  ).generateConfig();
+  assertEquals(
+    (local.dns as { servers: unknown[] }).servers,
+    [{ tag: "localDns", type: "udp", server: "223.5.5.5" }],
   );
 
   const { dns: _dns, ...withoutDns } = sampleTemplate();
@@ -851,7 +883,7 @@ Deno.test("L4 generateConfig: local-dns requires an addressable localDns", () =>
     [],
     [],
     [],
-    "223.5.5.5",
+    { type: DnsServerType.Udp, server: "223.5.5.5" },
   );
   assertThrows(
     () => noDns.generateConfig(),

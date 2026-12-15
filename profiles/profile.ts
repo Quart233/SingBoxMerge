@@ -31,6 +31,25 @@ const hijackDnsAction = "hijack-dns";
 const logicalRuleType = "logical";
 const proxyDnsTag = "proxyDns";
 const localDnsTag = "localDns";
+// local-dns 的 scheme 就是这项的 type。字面量只写在这里。
+export const DnsServerType = {
+  Udp: "udp",
+  Tcp: "tcp",
+  Tls: "tls",
+  Quic: "quic",
+  Https: "https",
+  H3: "h3",
+} as const;
+
+export type DnsServerType = (typeof DnsServerType)[keyof typeof DnsServerType];
+
+export interface LocalDns {
+  type: DnsServerType;
+  server: string;
+  serverPort?: number;
+  path?: string;
+}
+
 // 远程规则集的下载方式由 target 决定。1.12 写 download_detour；1.14 和 1.16 走 HTTP 客户端。
 const remoteRuleSetType = "remote";
 const ruleSetHttpClientTag = "rule-set";
@@ -66,8 +85,8 @@ interface ProfileConfig {
   rules?: RuleSetRoute[];
   dnsRules?: DnsRule[];
   dnsHijack?: boolean;
-  // 只替换模板里 localDns 的 server。类型和 detour 留在模板。
-  localDns?: string;
+  // scheme 指定 type 和 server。detour 留在模板。
+  localDns?: LocalDns;
 }
 
 type OutboundConfig = EndpointConfig | PolicyConfig | {
@@ -89,7 +108,7 @@ export class Profile {
   private ruleSets: RuleSetConfig[];
   private dnsRules: DnsRule[];
   private dnsHijack: boolean;
-  private localDns?: string;
+  private localDns?: LocalDns;
   private cachedConfigs = new Map<SingBoxTarget, Template>();
 
   private constructor(
@@ -101,7 +120,7 @@ export class Profile {
     outbounds: EndpointConfig[],
     rules: RuleSetRoute[],
     dnsRules: DnsRule[],
-    localDns?: string,
+    localDns?: LocalDns,
   ) {
     this.template = Profile.templateWithoutOutbounds(template);
     this.policies = policies.map((config) => new Policy(config));
@@ -137,7 +156,7 @@ export class Profile {
     outbounds: EndpointConfig[] = [],
     rules: RuleSetRoute[] = [],
     dnsRules: DnsRule[] = [],
-    localDns?: string,
+    localDns?: LocalDns,
   ) {
     if (!template?.route) {
       throw new Error("Invalid template: missing route");
@@ -515,7 +534,7 @@ export class Profile {
 
   // 模板 dns.rules 保留。profile 的 dns-rules 接在后面。
   // dns-hijack 关闭时，proxyDns 和引用它的 DNS 规则一起去掉，追加项同样丢掉。
-  // local-dns 只替换 localDns 的 server，不改类型和 detour。
+  // local-dns 写入 type 和 server，不沿用模板的 type。detour 留在模板。
   private dnsConfig(): unknown {
     const dns = this.template.dns;
     if (dns == null || typeof dns !== "object" || Array.isArray(dns)) {
@@ -532,7 +551,7 @@ export class Profile {
 
     const record = { ...(dns as Record<string, unknown>) };
     if (this.localDns != null) {
-      record.servers = withLocalDnsAddress(record.servers, this.localDns);
+      record.servers = withLocalDns(record.servers, this.localDns);
     }
     if (!this.dnsHijack) {
       if (Array.isArray(record.servers)) {
@@ -715,8 +734,94 @@ function hasTag(value: unknown, tag: string): boolean {
     (value as { tag?: unknown }).tag === tag;
 }
 
-// 只换地址。没有 localDns，或这项没有 server，都不能改。
-function withLocalDnsAddress(servers: unknown, address: string): unknown[] {
+// scheme 已经收窄成 type。这里只写到 localDns 上，不再解 URL。
+export function parseLocalDns(value: string): LocalDns {
+  if (!URL.canParse(value)) {
+    throw new Error("Invalid local-dns: expected a typed address");
+  }
+  const url = new URL(value);
+  if (
+    url.username !== "" || url.password !== "" || url.search !== "" ||
+    url.hash !== ""
+  ) {
+    throw new Error("Invalid local-dns: expected a typed address");
+  }
+  const type = asDnsServerType(url.protocol.slice(0, -1));
+  const server = dnsServerHost(url.hostname);
+  if (server === "") {
+    throw new Error("Invalid local-dns: missing server");
+  }
+  const path = dnsPath(url.pathname, type);
+  const serverPort = dnsServerPort(url.port);
+  return {
+    type,
+    server,
+    ...(serverPort == null ? {} : { serverPort }),
+    ...(path == null ? {} : { path }),
+  };
+}
+
+function asDnsServerType(scheme: string): DnsServerType {
+  switch (scheme) {
+    case DnsServerType.Udp:
+    case DnsServerType.Tcp:
+    case DnsServerType.Tls:
+    case DnsServerType.Quic:
+    case DnsServerType.Https:
+    case DnsServerType.H3:
+      return scheme;
+    default:
+      throw new Error(`Invalid local-dns: unknown type ${scheme}`);
+  }
+}
+
+function dnsServerHost(hostname: string): string {
+  if (hostname.startsWith("[") && hostname.endsWith("]")) {
+    return hostname.slice(1, -1);
+  }
+  return hostname;
+}
+
+function dnsServerPort(port: string): number | undefined {
+  if (port === "") return undefined;
+  const parsed = Number(port);
+  if (!Number.isInteger(parsed) || parsed < 1 || parsed > 65535) {
+    throw new Error("Invalid local-dns: invalid port");
+  }
+  return parsed;
+}
+
+function dnsUsesHttp(type: DnsServerType): boolean {
+  switch (type) {
+    case DnsServerType.Https:
+    case DnsServerType.H3:
+      return true;
+    case DnsServerType.Udp:
+    case DnsServerType.Tcp:
+    case DnsServerType.Tls:
+    case DnsServerType.Quic:
+      return false;
+  }
+}
+
+function dnsPath(pathname: string, type: DnsServerType): string | undefined {
+  if (pathname === "" || pathname === "/") return undefined;
+  if (dnsUsesHttp(type)) return pathname;
+  throw new Error(`Invalid local-dns: ${type} has no path`);
+}
+
+// 换成 local-dns 的 type 和 server。没有 localDns 这项就不能改。
+// tls、headers、旧端口和旧 path 属于模板里的旧 type，不保留。
+const replacedDnsFields = new Set([
+  "type",
+  "server",
+  "server_port",
+  "path",
+  "tls",
+  "headers",
+]);
+
+function withLocalDns(servers: unknown, localDns: LocalDns): unknown[] {
   if (!Array.isArray(servers)) {
     throw new Error("Invalid template: local-dns requires localDns");
   }
@@ -724,16 +829,29 @@ function withLocalDnsAddress(servers: unknown, address: string): unknown[] {
   const next = servers.map((server) => {
     if (!hasTag(server, localDnsTag)) return server;
     found = true;
-    const record = server as Record<string, unknown>;
-    if (typeof record.server !== "string" || record.server === "") {
-      throw new Error("Invalid template: localDns has no server");
-    }
-    return { ...record, server: address };
+    return applyLocalDns(server as Record<string, unknown>, localDns);
   });
   if (!found) {
     throw new Error("Invalid template: local-dns requires localDns");
   }
   return next;
+}
+
+function applyLocalDns(
+  record: Record<string, unknown>,
+  localDns: LocalDns,
+): Record<string, unknown> {
+  const kept = Object.fromEntries(
+    Object.entries(record).filter(([key]) => !replacedDnsFields.has(key)),
+  );
+  return {
+    ...kept,
+    tag: localDnsTag,
+    type: localDns.type,
+    server: localDns.server,
+    ...(localDns.serverPort == null ? {} : { server_port: localDns.serverPort }),
+    ...(localDns.path == null ? {} : { path: localDns.path }),
+  };
 }
 
 function selectsServer(value: unknown, server: string): boolean {

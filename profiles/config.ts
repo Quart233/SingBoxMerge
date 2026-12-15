@@ -13,6 +13,8 @@ import {
 import {
   Profile,
   type DnsRule,
+  type LocalDns,
+  parseLocalDns,
   type RuleSetConfig,
   type RuleSetRoute,
 } from "./profile.ts";
@@ -32,7 +34,7 @@ export interface ProfileSpec {
   rules: RuleSetRoute[];
   dnsRules: DnsRule[];
   dnsHijack: boolean;
-  localDns?: string;
+  localDns?: LocalDns;
   policies: PolicyConfig[];
   providers: ProviderSpec[];
 }
@@ -289,12 +291,12 @@ function asDnsHijack(value: unknown): boolean {
   return value;
 }
 
-function asLocalDns(value: unknown): string | undefined {
+function asLocalDns(value: unknown): LocalDns | undefined {
   if (value == null) return undefined;
   if (typeof value !== "string" || value === "") {
     throw new Error("Invalid local-dns: expected a non-empty string");
   }
-  return value;
+  return parseLocalDns(value);
 }
 
 function asProviders(raw: unknown): ProviderSpec[] {

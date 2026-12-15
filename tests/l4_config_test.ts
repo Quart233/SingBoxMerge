@@ -11,6 +11,7 @@ import {
   parseProfile,
   parseProfiles,
 } from "../profiles/config.ts";
+import { DnsServerType } from "../profiles/profile.ts";
 import { outboundTag, PolicyType } from "../outbounds/mod.ts";
 import { SingBoxTarget } from "../profiles/target.ts";
 import { Strategy, UpstreamType } from "../providers/mod.ts";
@@ -35,9 +36,20 @@ Deno.test("L4 profile.yaml matches profile.schema.yaml", () => {
   );
   assertEquals(validate(document), true, JSON.stringify(validate.errors));
   assertEquals(
-    validate({ lab: { template: "a.json", "local-dns": "223.5.5.5" } }),
+    validate({ lab: { template: "a.json", "local-dns": "udp://223.5.5.5" } }),
     true,
     JSON.stringify(validate.errors),
+  );
+  assertEquals(
+    validate({
+      lab: { template: "a.json", "local-dns": "https://223.5.5.5/dns-query" },
+    }),
+    true,
+    JSON.stringify(validate.errors),
+  );
+  assertEquals(
+    validate({ lab: { template: "a.json", "local-dns": "223.5.5.5" } }),
+    false,
   );
   assertEquals(
     validate({ lab: { template: "a.json", "local-dns": "" } }),
@@ -334,13 +346,72 @@ lab:
   );
 });
 
-Deno.test("L4 parseProfile: local-dns is an address", () => {
-  const spec = parseProfile(`
+Deno.test("L4 parseProfile: local-dns scheme is the type", () => {
+  const udp = parseProfile(`
+lab:
+  template: tproxy.json
+  local-dns: udp://223.5.5.5
+`);
+  assertEquals(udp.localDns, {
+    type: DnsServerType.Udp,
+    server: "223.5.5.5",
+  });
+
+  const https = parseProfile(`
+lab:
+  template: tproxy.json
+  local-dns: https://223.5.5.5:8443/dns-query
+`);
+  assertEquals(https.localDns, {
+    type: DnsServerType.Https,
+    server: "223.5.5.5",
+    serverPort: 8443,
+    path: "/dns-query",
+  });
+
+  const ipv6 = parseProfile(`
+lab:
+  template: tproxy.json
+  local-dns: "udp://[2001:db8::1]:53"
+`);
+  assertEquals(ipv6.localDns, {
+    type: DnsServerType.Udp,
+    server: "2001:db8::1",
+    serverPort: 53,
+  });
+});
+
+Deno.test("L4 parseProfile: local-dns rejects an untyped address", () => {
+  assertThrows(
+    () =>
+      parseProfile(`
 lab:
   template: tproxy.json
   local-dns: 223.5.5.5
-`);
-  assertEquals(spec.localDns, "223.5.5.5");
+`),
+    Error,
+    "expected a typed address",
+  );
+  assertThrows(
+    () =>
+      parseProfile(`
+lab:
+  template: tproxy.json
+  local-dns: foo://1.2.3.4
+`),
+    Error,
+    "unknown type foo",
+  );
+  assertThrows(
+    () =>
+      parseProfile(`
+lab:
+  template: tproxy.json
+  local-dns: udp://1.2.3.4/dns-query
+`),
+    Error,
+    "udp has no path",
+  );
 });
 
 Deno.test("L4 parseProfile: dns-rules are rule_set and server", () => {
