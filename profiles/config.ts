@@ -32,6 +32,7 @@ export interface ProfileSpec {
   rules: RuleSetRoute[];
   dnsRules: DnsRule[];
   dnsHijack: boolean;
+  localDns?: string;
   policies: PolicyConfig[];
   providers: ProviderSpec[];
 }
@@ -288,6 +289,14 @@ function asDnsHijack(value: unknown): boolean {
   return value;
 }
 
+function asLocalDns(value: unknown): string | undefined {
+  if (value == null) return undefined;
+  if (typeof value !== "string" || value === "") {
+    throw new Error("Invalid local-dns: expected a non-empty string");
+  }
+  return value;
+}
+
 function asProviders(raw: unknown): ProviderSpec[] {
   if (raw == null) return [];
   const providers = asRecord(raw, "Invalid providers: expected a name map");
@@ -335,6 +344,7 @@ function profileSpec(
     rules: asRules(profile.rules),
     dnsRules: asDnsRules(profile["dns-rules"]),
     dnsHijack: asDnsHijack(profile["dns-hijack"]),
+    localDns: asLocalDns(profile["local-dns"]),
     policies: asPolicies(profile.policies),
     providers: asProviders(document.providers),
   };
@@ -399,6 +409,7 @@ function createProfile(
     rules: spec.rules,
     dnsRules: spec.dnsRules,
     dnsHijack: spec.dnsHijack,
+    localDns: spec.localDns,
     policies: spec.policies,
     providers,
   });

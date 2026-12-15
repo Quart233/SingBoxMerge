@@ -66,6 +66,8 @@ interface ProfileConfig {
   rules?: RuleSetRoute[];
   dnsRules?: DnsRule[];
   dnsHijack?: boolean;
+  // 只替换模板里 localDns 的 server。类型和 detour 留在模板。
+  localDns?: string;
 }
 
 type OutboundConfig = EndpointConfig | PolicyConfig | {
@@ -87,6 +89,7 @@ export class Profile {
   private ruleSets: RuleSetConfig[];
   private dnsRules: DnsRule[];
   private dnsHijack: boolean;
+  private localDns?: string;
   private cachedConfigs = new Map<SingBoxTarget, Template>();
 
   private constructor(
@@ -98,6 +101,7 @@ export class Profile {
     outbounds: EndpointConfig[],
     rules: RuleSetRoute[],
     dnsRules: DnsRule[],
+    localDns?: string,
   ) {
     this.template = Profile.templateWithoutOutbounds(template);
     this.policies = policies.map((config) => new Policy(config));
@@ -109,6 +113,7 @@ export class Profile {
       server: rule.server,
     }));
     this.dnsHijack = dnsHijack;
+    this.localDns = localDns;
     // 模板的 rule_set 路由不采用。profile 的规则接在剩下的模板规则后面。
     this.rules = [
       ...withLogicalActions(
@@ -132,6 +137,7 @@ export class Profile {
     outbounds: EndpointConfig[] = [],
     rules: RuleSetRoute[] = [],
     dnsRules: DnsRule[] = [],
+    localDns?: string,
   ) {
     if (!template?.route) {
       throw new Error("Invalid template: missing route");
@@ -146,6 +152,7 @@ export class Profile {
       outbounds,
       rules,
       dnsRules,
+      localDns,
     );
   }
 
@@ -178,6 +185,7 @@ export class Profile {
       config.outbounds ?? [],
       config.rules ?? [],
       config.dnsRules ?? [],
+      config.localDns,
     );
   }
 
@@ -507,16 +515,25 @@ export class Profile {
 
   // 模板 dns.rules 保留。profile 的 dns-rules 接在后面。
   // dns-hijack 关闭时，proxyDns 和引用它的 DNS 规则一起去掉，追加项同样丢掉。
+  // local-dns 只替换 localDns 的 server，不改类型和 detour。
   private dnsConfig(): unknown {
     const dns = this.template.dns;
     if (dns == null || typeof dns !== "object" || Array.isArray(dns)) {
+      if (this.localDns != null) {
+        throw new Error("Invalid template: local-dns requires dns");
+      }
       if (this.dnsRules.length === 0) return dns;
       throw new Error("Invalid template: dns-rules require dns");
     }
     const extra = this.keptDnsRules();
-    if (this.dnsHijack && extra.length === 0) return dns;
+    if (this.dnsHijack && extra.length === 0 && this.localDns == null) {
+      return dns;
+    }
 
     const record = { ...(dns as Record<string, unknown>) };
+    if (this.localDns != null) {
+      record.servers = withLocalDnsAddress(record.servers, this.localDns);
+    }
     if (!this.dnsHijack) {
       if (Array.isArray(record.servers)) {
         record.servers = record.servers.filter((server) =>
@@ -696,6 +713,27 @@ function withLogicalActions(rules: Rule[], dnsHijack: boolean): Rule[] {
 function hasTag(value: unknown, tag: string): boolean {
   return typeof value === "object" && value != null &&
     (value as { tag?: unknown }).tag === tag;
+}
+
+// 只换地址。没有 localDns，或这项没有 server，都不能改。
+function withLocalDnsAddress(servers: unknown, address: string): unknown[] {
+  if (!Array.isArray(servers)) {
+    throw new Error("Invalid template: local-dns requires localDns");
+  }
+  let found = false;
+  const next = servers.map((server) => {
+    if (!hasTag(server, localDnsTag)) return server;
+    found = true;
+    const record = server as Record<string, unknown>;
+    if (typeof record.server !== "string" || record.server === "") {
+      throw new Error("Invalid template: localDns has no server");
+    }
+    return { ...record, server: address };
+  });
+  if (!found) {
+    throw new Error("Invalid template: local-dns requires localDns");
+  }
+  return next;
 }
 
 function selectsServer(value: unknown, server: string): boolean {

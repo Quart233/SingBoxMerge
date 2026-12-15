@@ -693,6 +693,173 @@ Deno.test("L4 generateConfig appends domain_suffix rules from the profile", () =
   assertEquals(source.dns.rules.length, 1);
 });
 
+Deno.test("L4 generateConfig replaces only the localDns server address", () => {
+  const template = sampleTemplate();
+  const source = {
+    ...template,
+    dns: {
+      servers: [
+        {
+          tag: "localDns",
+          type: "https",
+          server: "120.53.53.53",
+          server_port: 443,
+        },
+        {
+          tag: "proxyDns",
+          type: "https",
+          server: "1.1.1.1",
+          detour: "default",
+        },
+      ],
+      rules: [
+        { clash_mode: "direct", server: "localDns" },
+        { rule_set: "geosite-cn", server: "localDns" },
+      ],
+      final: "proxyDns",
+      strategy: "ipv4_only",
+    },
+    route: {
+      ...template.route,
+      default_domain_resolver: "localDns",
+    },
+  };
+  const config = Profile.fromResolved(
+    source,
+    policies,
+    [],
+    [],
+    true,
+    [],
+    [],
+    [],
+    "223.5.5.5",
+  ).generateConfig();
+
+  assertEquals(config.dns, {
+    servers: [
+      {
+        tag: "localDns",
+        type: "https",
+        server: "223.5.5.5",
+        server_port: 443,
+      },
+      {
+        tag: "proxyDns",
+        type: "https",
+        server: "1.1.1.1",
+        detour: "default",
+      },
+    ],
+    rules: source.dns.rules,
+    final: "proxyDns",
+    strategy: "ipv4_only",
+  });
+  assertEquals(config.route.default_domain_resolver, "localDns");
+  assertEquals(source.dns.servers[0]?.server, "120.53.53.53");
+});
+
+Deno.test("L4 generateConfig: local-dns still applies when dns-hijack is off", () => {
+  const template = sampleTemplate();
+  const source = {
+    ...template,
+    dns: {
+      servers: [
+        { tag: "localDns", type: "https", server: "120.53.53.53" },
+        {
+          tag: "proxyDns",
+          type: "https",
+          server: "1.1.1.1",
+          detour: "default",
+        },
+      ],
+      rules: [
+        { clash_mode: "direct", server: "localDns" },
+        { clash_mode: "global", server: "proxyDns" },
+      ],
+      final: "proxyDns",
+    },
+  };
+  const config = Profile.fromResolved(
+    source,
+    policies,
+    [],
+    [],
+    false,
+    [],
+    [],
+    [{ domain_suffix: ["example.com"], server: "localDns" }],
+    "223.5.5.5",
+  ).generateConfig();
+
+  assertEquals(config.dns, {
+    servers: [{ tag: "localDns", type: "https", server: "223.5.5.5" }],
+    rules: [
+      { clash_mode: "direct", server: "localDns" },
+      { domain_suffix: ["example.com"], server: "localDns" },
+    ],
+    final: "localDns",
+  });
+  assertEquals(source.dns.servers[0]?.server, "120.53.53.53");
+});
+
+Deno.test("L4 generateConfig: local-dns requires an addressable localDns", () => {
+  const missing = Profile.fromResolved(
+    {
+      ...sampleTemplate(),
+      dns: { servers: [{ tag: "proxyDns", server: "1.1.1.1" }] },
+    },
+    policies,
+    [],
+    [],
+    true,
+    [],
+    [],
+    [],
+    "223.5.5.5",
+  );
+  assertThrows(
+    () => missing.generateConfig(),
+    Error,
+    "local-dns requires localDns",
+  );
+
+  const local = Profile.fromResolved(
+    sampleTemplate(),
+    policies,
+    [],
+    [],
+    true,
+    [],
+    [],
+    [],
+    "223.5.5.5",
+  );
+  assertThrows(
+    () => local.generateConfig(),
+    Error,
+    "localDns has no server",
+  );
+
+  const { dns: _dns, ...withoutDns } = sampleTemplate();
+  const noDns = Profile.fromResolved(
+    withoutDns,
+    policies,
+    [],
+    [],
+    false,
+    [],
+    [],
+    [],
+    "223.5.5.5",
+  );
+  assertThrows(
+    () => noDns.generateConfig(),
+    Error,
+    "local-dns requires dns",
+  );
+});
+
 Deno.test("L4 generateConfig: dangling profile dns-rule throws", () => {
   const ruleSet = {
     tag: "geosite-cn",

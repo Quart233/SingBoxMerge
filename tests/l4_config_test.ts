@@ -35,6 +35,15 @@ Deno.test("L4 profile.yaml matches profile.schema.yaml", () => {
   );
   assertEquals(validate(document), true, JSON.stringify(validate.errors));
   assertEquals(
+    validate({ lab: { template: "a.json", "local-dns": "223.5.5.5" } }),
+    true,
+    JSON.stringify(validate.errors),
+  );
+  assertEquals(
+    validate({ lab: { template: "a.json", "local-dns": "" } }),
+    false,
+  );
+  assertEquals(
     validate({ lab: { template: "a.json", outbounds: [] } }),
     false,
   );
@@ -49,6 +58,7 @@ Deno.test("L4 parseProfile: strategies, types, and profile outbounds", async () 
   assertEquals(spec.name, "tproxy");
   assertEquals(spec.template, "tproxy.json");
   assertEquals(spec.dnsHijack, true);
+  assertEquals(spec.localDns, undefined);
   assertEquals(spec.outbounds[0]?.tag, "localhost");
   assertEquals(spec.rule_set.length, 14);
   assertEquals(
@@ -211,6 +221,26 @@ lab:
       parseProfile(`
 lab:
   template: tproxy.json
+  local-dns: 1
+`),
+    Error,
+    "Invalid local-dns: expected a non-empty string",
+  );
+  assertThrows(
+    () =>
+      parseProfile(`
+lab:
+  template: tproxy.json
+  local-dns: ""
+`),
+    Error,
+    "Invalid local-dns: expected a non-empty string",
+  );
+  assertThrows(
+    () =>
+      parseProfile(`
+lab:
+  template: tproxy.json
   rules:
     - rule_set: geosite-cn
       ip_cidr: [1.1.1.1]
@@ -302,6 +332,15 @@ lab:
     Error,
     "members are not dial fields",
   );
+});
+
+Deno.test("L4 parseProfile: local-dns is an address", () => {
+  const spec = parseProfile(`
+lab:
+  template: tproxy.json
+  local-dns: 223.5.5.5
+`);
+  assertEquals(spec.localDns, "223.5.5.5");
 });
 
 Deno.test("L4 parseProfile: dns-rules are rule_set and server", () => {

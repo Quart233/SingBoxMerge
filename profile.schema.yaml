@@ -53,6 +53,7 @@ definitions:
     properties:
       template: { type: string, minLength: 1 }
       dns-hijack: { type: boolean }
+      local-dns: { type: string, minLength: 1 }
       policies:
         type: array
         items:
